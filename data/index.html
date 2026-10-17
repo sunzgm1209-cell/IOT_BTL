@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVProject</title>
+    <link rel="preload" href="fonts/A.ttf" as="font" type="font/ttf" crossorigin>
+    <link rel="preload" href="fonts/B.ttf" as="font" type="font/ttf" crossorigin>
+    <link rel="icon" href="assets/favicon.png?v=2" type="image/png">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body id="top">
+    <header class="header">
+        <nav class="pill">
+            <a href="index.html" class="nav-item active">HOME <span class="slash">/</span></a>
+            <a href="ac.html" class="nav-item">AC</a>
+            <a href="#" id="open-ai-chat" class="nav-item">CHATBOX</a>
+        </nav>
+    </header>
+
+    <main>
+        <section class="hero">
+            <div class="hero-wrapper">
+                <!-- Ngôi sao trái -->
+                <svg class="sparkle left" width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M20 0C20 11.0457 11.0457 20 0 20C11.0457 20 20 28.9543 20 40C20 28.9543 28.9543 20 40 20C28.9543 20 20 11.0457 20 0Z" fill="white"/>
+                </svg>
+        
+                <h1 class="giant-heading">ESP32 Dashboard</h1>
+        
+                <!-- Ngôi sao phải -->
+                <svg class="sparkle right" width="50" height="50" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M20 0C20 11.0457 11.0457 20 0 20C11.0457 20 20 28.9543 20 40C20 28.9543 28.9543 20 40 20C28.9543 20 20 11.0457 20 0Z" fill="white"/>
+                </svg>
+            </div>
+        </section>
+
+        <section class="work-section">
+            <div class="work-grid">
+                <!-- Ô Tím: AI -->
+                <a href="#" class="work-card card-purple" onclick="openModal(event, 'temp')">
+                <div class="card-floaters">
+                    <svg class="floater f-star-1" width="90" height="90" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M20 0C20 11.0457 11.0457 20 0 20C11.0457 20 20 28.9543 20 40C20 28.9543 28.9543 20 40 20C28.9543 20 20 11.0457 20 0Z" fill="white"/>
+                    </svg>
+                    <svg class="floater f-star-2" width="50" height="50" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M20 0C20 11.0457 11.0457 20 0 20C11.0457 20 20 28.9543 20 40C20 28.9543 28.9543 20 40 20C28.9543 20 20 11.0457 20 0Z" fill="white"/>
+                    </svg>
+                    <svg class="floater f-star-3" width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M20 0C20 11.0457 11.0457 20 0 20C11.0457 20 20 28.9543 20 40C20 28.9543 28.9543 20 40 20C28.9543 20 20 11.0457 20 0Z" fill="white"/>
+                    </svg>
+                </div>
+
+                <div class="card-header">
+                    <h2>Temparature</h2>
+                    <h3 id="temp-value">-- °C</h3>
+                </div>
+                </a>
+                
+                <!-- Ô Xanh ngọc: Articles -->
+                <a href="#" class="work-card card-mint" onclick="openModal(event, 'hum')">
+                <!-- Hiệu ứng bay ra của Articles -->
+                <div class="card-floaters">
+                    <!-- Icon Tài liệu -->
+                    <svg class="floater f-doc" width="80" height="80" viewBox="0 0 100 100" fill="none" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="20" y="15" width="60" height="70" rx="8" />
+                        <path d="M35 35h30 M35 55h30 M35 75h15" />
+                    </svg>
+                    <!-- Icon Bút và Vòng tròn -->
+                    <svg class="floater f-pen" width="100" height="100" viewBox="0 0 100 100" fill="none" stroke="white" stroke-width="6" stroke-linecap="round">
+                        <path d="M80 30 A 35 35 0 1 0 50 85" />
+                        <rect x="40" y="10" width="16" height="50" rx="8" transform="rotate(45 50 10)" />
+                        <path d="M68 38 l -10 -10" />
+                    </svg>
+                </div>
+
+                <div class="card-header">
+                    <h2>Humidity</h2>
+                    <h3 id="hum-value">-- °C</h1>
+                </div>
+                </a>
+            </div>
+        </section>    
+    </main>
+
+    <footer class="site-footer">
+        <div class="footer-top">
+            <div class="footer-left">
+                <p>© 2026 Tran Ngoc Thien <span>•</span> Computer Engineering </p>
+            </div>
+            
+            <div class="footer-right">
+                <div class="footer-column">
+                <h4>Elsewhere</h4>
+                <a href="#">Github</a>
+                <a href="#">CV</a>
+                </div>
+                <div class="footer-column">
+                <h4>Contact</h4>
+                <a href="#">Facebook</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="footer-bottom">
+            <div class="ruler">
+                <div class="tick minor"></div>
+                <div class="tick minor"></div>
+                <div class="tick minor"></div>
+                <div class="tick minor"></div>
+                <div class="tick minor"></div>
+                <div class="tick major"></div>
+                <div class="tick major"></div>
+                <div class="tick major"></div>
+                <div class="tick major"></div>
+                <div class="tick major"></div>
+                <div class="tick major"></div>
+                <div class="tick major"></div>
+                
+                <div class="tick center"></div>
+                
+                <div class="tick major"></div>
+                <div class="tick major"></div>
+                <div class="tick major"></div>
+                <div class="tick major"></div>
+                <div class="tick minor"></div>
+                <div class="tick minor"></div>
+                <div class="tick minor"></div>
+                <div class="tick minor"></div>
+                <div class="tick minor"></div>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Modal Biểu đồ & AI Insights chung cho cả Temp và Hum -->
+    <div id="chart-modal" class="modal-overlay">
+        <div class="modal-content">
+            <!-- Nút đóng Modal -->
+            <button class="close-btn" onclick="closeModal()">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+            
+            <!-- Tiêu đề sẽ thay đổi linh hoạt -->
+            <h2 id="modal-title" style="font-family: 'A', sans-serif; color: #0c5140; margin-bottom: 20px;">Stats</h2>
+            
+            <!-- Khung chứa Biểu đồ -->
+            <div class="chart-container" style="height: 200px; background: rgba(255,255,255,0.5); border-radius: 20px; margin-bottom: 20px;">
+                <p id="modal-chart-placeholder" style="text-align: center; padding-top: 80px; color: #648275; font-weight: bold;">[ Biểu đồ Chart.js ]</p>
+            </div>
+
+            <!-- Khung AI Insights -->
+            <div class="ai-insight-box">
+                <div class="insight-header">
+                    <svg width="20" height="20" viewBox="0 0 40 40" fill="none" stroke="currentColor"><path d="M20 0C20 11 11 20 0 20C11 20 20 29 20 40C20 29 29 20 40 20C29 20 20 11 20 0Z" fill="#a8e4cf"/></svg>
+                    <span style="font-family: 'B'; font-weight: bold; color: #0c5140;">AI Insights Summary</span>
+                </div>
+                <!-- Text AI phân tích sẽ thay đổi linh hoạt -->
+                <p id="modal-ai-text" style="margin-top: 10px; font-size: 0.95rem; color: #37534a;">
+                    Đang tải dữ liệu phân tích...
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- KHUNG CHATBOX AI (Nằm ở góc phải màn hình) -->
+    <div id="ai-chatbox" class="chatbox-wrapper">
+    <!-- Phần Header -->
+    <div class="chatbox-header">
+        <div class="bot-info">
+        <div class="bot-avatar-icon">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><circle cx="12" cy="12" r="4"></circle></svg>
+        </div>
+        <div>
+            <h4>Smart AI Assistant</h4>
+            <p>Điều khiển AC & Giám sát</p>
+        </div>
+        </div>
+        <button id="close-chat" class="close-chat-btn">&times;</button>
+    </div>
+
+    <!-- Phần Nội dung Chat -->
+    <div class="chatbox-body" id="chatbox-body">
+        <div class="chat-msg bot-msg">Xin chào! Tôi là trợ lý AI.</div>
+        <div class="chat-msg bot-msg">Bạn muốn tôi điều chỉnh máy lạnh hay phân tích chất lượng không khí hôm nay?</div>
+    </div>
+
+    <!-- Phần Nhập tin nhắn (Mới bổ sung) -->
+    <div class="chatbox-input-area">
+        <input type="text" id="chat-input" placeholder="Ví dụ: 'Phòng nóng quá'..." autocomplete="off">
+        <button id="send-chat-btn">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+        </button>
+    </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>

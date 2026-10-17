@@ -1,0 +1,1122 @@
+/* =========================================
+   1. BIẾN MÀU SẮC & CÀI ĐẶT CHUNG
+========================================= */
+@font-face {
+  font-family: 'A'; 
+  font-style: normal;
+  font-weight: 400 900; 
+  src: url('fonts/A.ttf') format('truetype');
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'B';
+  font-style: normal;
+  font-weight: 400;
+  src: url('fonts/B.ttf') format('truetype');
+  font-display: block;
+}
+
+:root {
+  --text-dark: #37534a;      
+  --text-light: #648275;     
+  --bg-gradient: linear-gradient(to right, #e3dec0, #cee4b3);
+  --bg-card: #f5f7e6;        
+  --accent: #405b53;         
+  --nav-active: #ecf0d6;     
+  --white: #ffffff;
+  --radius: 32px;            
+  --radius-pill: 50px;       
+  --transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+html {
+  font-size: 14px; 
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'B', sans-serif;
+  color: var(--text-dark);
+  
+  background-color: #ebe7de; 
+  
+  min-height: 100vh;
+  line-height: 1.6;
+  overflow-x: clip;
+  position: relative; 
+}
+
+body::before {
+  content: "";
+  position: absolute;
+  top: 0; 
+  left: 0; 
+  width: 100%; 
+  
+  
+  height: 800px; 
+  
+  background-image: 
+    radial-gradient(circle at 0% 0%, #ffdae0 0%, transparent 50%),
+    radial-gradient(circle at 100% 0%, #cbe1ff 0%, transparent 50%),
+    radial-gradient(circle at 100% 100%, #c3f0d5 0%, transparent 50%),
+    radial-gradient(circle at 0% 100%, #fef0bc 0%, transparent 50%);
+  background-size: 200% 200%;
+  animation: meshChuyenMau 2.5s ease-in-out infinite alternate;
+  
+  -webkit-mask-image: linear-gradient(to bottom, black 40%, transparent 100%);
+  mask-image: linear-gradient(to bottom, black 40%, transparent 100%);
+  
+  z-index: -2; 
+  pointer-events: none; 
+}
+
+h1, h2, h3, .giant-heading, .pill .nav-item {
+  font-family: 'A', sans-serif;
+  font-weight: 900;
+}
+
+@keyframes meshChuyenMau {
+  0% {
+    background-position: 0% 0%;
+  }
+  25% {
+    background-position: 100% 0%;
+  }
+  50% {
+    background-position: 100% 100%;
+  }
+  75% {
+    background-position: 0% 100%;
+  }
+  100% {
+    background-position: 0% 0%;
+  }
+}
+
+a { text-decoration: none; color: inherit; }
+
+/* =========================================
+   2. ANIMATION (HIỆU ỨNG LÚC BẬT WEB)
+========================================= */
+@keyframes slideUpFade {
+  0% {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero .hero-wrapper, 
+.work-card {
+  opacity: 0; 
+  animation: slideUpFade 1.5s cubic-bezier(0.1, 1, 0.2, 1) both;
+}
+
+.hero .hero-wrapper { animation-delay: 0.05s; }
+.work-section .work-card:nth-child(1) { animation-delay: 0.15s; }
+.work-section .work-card:nth-child(2) { animation-delay: 0.2s; }
+.work-section .work-card:nth-child(3) { animation-delay: 0.25s; }
+.work-section .work-card:nth-child(4) { animation-delay: 0.3s; }
+.work-section .work-card:nth-child(5) { animation-delay: 0.35s; }
+
+/* =========================================
+   3. HEADER & MENU VIÊN THUỐC
+========================================= */
+.header {
+  position: sticky;
+  top: 25px;
+  display: flex;
+  justify-content: center;
+  z-index: 1000;
+  pointer-events: none;
+  padding: 0 20px;
+}
+
+.pill {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  background-color: transparent; 
+  padding: 6px 8px;
+  border-radius: 50px;
+  transition: background-color 0.3s ease, box-shadow 0.3s ease, backdrop-filter 0.3s ease; 
+}
+
+.pill.scrolled {
+  background-color: rgba(241, 242, 233, 0.85);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+  backdrop-filter: blur(10px);
+}
+
+.pill .nav-item {
+  color: var(--text-dark);
+  font-size: 1.05rem;
+  font-weight: 700;
+  padding: 10px 24px;
+  border-radius: 50px;
+  transition: all 0.2s ease;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.pill .nav-item:hover:not(.active) {
+  background-color: rgba(0, 0, 0, 0.04);
+}
+
+.pill .nav-item.active {
+  background-color: #ffffff; 
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  color: var(--text-dark);
+}
+
+.pill .slash {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #7b9487;
+  border: 1.5px solid #d4dac4;
+  border-radius: 6px;
+  margin-left: 2px;
+}
+
+/* =========================================
+   4. HERO SECTION (TRANG CHỦ)
+========================================= */
+.hero {
+  text-align: center;
+  
+  padding: 180px 20px 0; 
+  
+  min-height: 50vh; 
+  
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+}
+
+.hero-wrapper {
+  position: relative;
+  display: inline-block;
+  margin-bottom: 60px;
+}
+
+.giant-heading {
+  font-size: 8rem; 
+  font-family: 'A', sans-serif;
+  font-weight: 900;
+  color: #0c5140; 
+  line-height: 0.95;
+  letter-spacing: -4px; 
+  margin: 0;
+}
+
+.sparkle {
+  position: absolute;
+}
+.sparkle.left {
+  top: 80px;
+  left: -80px;
+}
+.sparkle.right {
+  top: -20px;
+  right: -80px;
+}
+
+/* =========================================
+   CÁC Ô TƯƠNG TÁC (WORK CARDS)
+========================================= */
+.work-section{
+  max-width: 1400px; 
+  margin: 0 auto;
+  padding: 0 40px 150px;
+}
+
+.work-grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr); 
+  gap: 60px; 
+}
+
+.work-card {
+  display: block;
+  border-radius: 48px; 
+  height: 450px; 
+  padding: 45px 50px; 
+  position: relative;
+  top: 0;
+  text-decoration: none;
+  color: #2c2c2c;
+  
+  box-shadow: 
+    0 0 0 -5px rgba(0, 0, 0, 0),
+    0 0 0 -10px rgba(0, 0, 0, 0),
+    0 0 0 -20px rgba(0, 0, 0, 0);
+
+  transition: 
+    background-color 0.4s ease, 
+    box-shadow 0.7s cubic-bezier(0.34, 1.25, 0.64, 1), 
+    top 0.7s cubic-bezier(0.34, 1.25, 0.64, 1);
+}
+
+.work-section .work-card:nth-child(1) { grid-column: span 6; } 
+.work-section .work-card:nth-child(2) { grid-column: span 6; }
+.work-section .work-card:nth-child(3) { grid-column: span 12; }
+.work-section .work-card:nth-child(4) { grid-column: span 6; }
+.work-section .work-card:nth-child(5) { grid-column: span 6; }
+
+.work-card:hover {
+  top: -10px;
+  box-shadow: 
+    0 10px 20px -5px rgba(0, 0, 0, 0.20), 
+    0 25px 50px -10px rgba(0, 0, 0, 0.15), 
+    0 50px 100px -20px rgba(0, 0, 0, 0.10);
+}
+
+.card-header {
+  text-align: right;
+  z-index: 2;
+  position: relative;
+}
+
+.card-header .brand {
+  font-family: 'B', sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  opacity: 0.7;
+  display: block;
+  margin-bottom: 5px;
+}
+
+.card-header h2 {
+  font-size: 3rem; 
+  font-family: 'A', sans-serif;
+  font-weight: 900;
+  letter-spacing: -1.5px;
+  margin: 0;
+}
+
+.card-header h3 {
+  font-size: 2rem; 
+  font-family: 'A', sans-serif;
+  font-weight: 900;
+  letter-spacing: -1.5px;
+  margin: 0;
+}
+
+.card-purple { background-color: #cda2e7; }
+.card-mint { background-color: #a8e4cf; }
+.card-peach { background-color: #f2c7a9; }
+.card-cyan { background-color: #b1d8f8; }
+.card-white { background-color: #ffffff; }
+.card-black { background-color: #1a1a1a; }
+
+.work-card.card-purple:hover { background-color: #d8b4ee; } 
+.work-card.card-mint:hover { background-color: #b5eedc; } 
+.work-card.card-peach:hover { background-color: #f6d4ba; } 
+.work-card.card-cyan:hover { background-color: #c5e3fb; } 
+.work-card.card-white:hover { background-color: #ffffff; } 
+.work-card.card-black:hover { background-color: #2a2a2a; } 
+
+.card-header.light-text, 
+.card-header.light-text h2,
+.card-header.light-text h3{
+  color: #ffffff;
+}
+
+/* =========================================
+   5. STYLE RIÊNG CHO KHỐI NHIỆT ĐỘ (TARGET TEMP)
+========================================= */
+.temp-card-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 100%;
+  padding: 10px 20px;
+}
+
+.temp-card-content .brand {
+  font-family: 'B', sans-serif;
+  opacity: 0.7;
+  letter-spacing: 2px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  display: block;
+  margin-bottom: 5px;
+}
+
+.temp-card-content h2 {
+  font-size: 6rem;
+  font-family: 'A', sans-serif;
+  font-weight: 900;
+  margin: 0;
+  line-height: 0.9;
+  letter-spacing: -2px;
+}
+
+.temp-buttons-group {
+  display: flex;
+  gap: 20px;
+  z-index: 2;
+}
+
+/* Hiệu ứng cho nút bấm khổng lồ (btn-giant) nếu chưa có */
+.btn-giant {
+  background: rgba(255, 255, 255, 0.4);
+  border: none;
+  border-radius: 50%;
+  width: 80px;
+  height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--text-dark);
+  transition: all 0.2s ease;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05);
+}
+
+.btn-giant:hover {
+  background: #ffffff;
+  transform: scale(1.05);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1);
+}
+
+.btn-giant:active {
+  transform: scale(0.95);
+}
+
+/* =========================================
+   6. STYLE RIÊNG CHO KHỐI POWER BUTTON
+========================================= */
+.work-card.power-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;      /* Căn giữa theo chiều ngang */
+  justify-content: center;  /* Căn giữa tuyệt đối theo chiều dọc của thẻ */
+  cursor: pointer;
+  text-align: center;
+}
+
+.power-card #power-icon {
+  transition: stroke 0.4s ease, transform 0.3s ease;
+  display: block;
+}
+
+.power-card #power-text {
+  color: #ffffff;
+  margin-top: 20px;         /* Khoảng cách vừa vặn giữa icon và chữ ngay bên dưới */
+  opacity: 0.7;
+  transition: color 0.4s ease;
+  font-family: 'B', sans-serif;
+  letter-spacing: 2px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+/* Hiệu ứng khi hover */
+.power-card:hover #power-icon {
+  transform: scale(1.1);
+}
+
+/* =========================================
+   7. STYLE RIÊNG CHO KHỐI OPERATION MODE
+========================================= */
+.work-card.mode-card {
+  display: flex;
+  flex-direction: column;
+  padding: 40px 60px;
+}
+
+.mode-card .brand {
+  margin-bottom: 25px;
+  font-family: 'B', sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.mode-container {
+  display: flex;
+  gap: 20px;
+  width: 100%;
+  flex: 1;
+}
+
+.mode-btn {
+  flex: 1;
+  background-color: #f5f7e6;
+  border: 2px solid transparent;
+  border-radius: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  color: var(--text-dark);
+  font-family: 'B', sans-serif;
+  font-weight: 700;
+}
+
+.mode-btn:hover {
+  background-color: #eeeeda;
+  transform: translateY(-3px);
+}
+
+.mode-btn.active {
+  background-color: var(--text-dark);
+  color: #ffffff;
+  box-shadow: 0 10px 25px rgba(55, 83, 74, 0.2);
+}
+
+/* =========================================
+   9.STYLE KHỐI FAN SPEED (CÁNH QUẠT GIỮA & CHỮ TỊNH TIẾN)
+========================================= */
+#fan-speed-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+#fan-speed-card .fan-icon-wrapper {
+  margin-bottom: 20px;
+}
+
+#fan-blade-icon {
+  fill: var(--text-dark, #0c5140);
+  transform-origin: center center;
+}
+
+.fan-center-circle {
+  fill: #a8e4cf;
+}
+
+.fan-label-wrapper {
+  text-align: center;
+}
+
+.fan-label-wrapper .brand {
+  opacity: 0.7;
+  letter-spacing: 2px;
+  font-family: 'B', sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  display: block;
+}
+
+.fan-status-mask {
+  overflow: hidden;
+  height: 40px;
+  margin-top: 5px;
+  position: relative;
+}
+
+.fan-status-text {
+  font-size: 2.5rem;
+  line-height: 40px;
+  margin: 0;
+  color: #0c5140;
+  font-family: 'A', sans-serif;
+  font-weight: 900;
+}
+
+@keyframes spinFan {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+/* Các cấp độ tốc độ quay */
+.spin-off { 
+    animation: none; 
+    transform: rotate(0deg); 
+    transition: transform 1.5s cubic-bezier(0.25, 1, 0.5, 1); /* Quạt từ từ dừng lại */
+}
+.spin-low { 
+    animation: spinFan 2.5s linear infinite; 
+}
+.spin-med { 
+    animation: spinFan 1s linear infinite; 
+}
+.spin-high { 
+    animation: spinFan 0.35s linear infinite; 
+}
+
+/* Hiệu ứng click lún xuống cho toàn bộ thẻ Fan */
+#fan-speed-card:active {
+    transform: scale(0.96);
+    box-shadow: 0 5px 10px rgba(0, 0, 0, 0.1) !important;
+}
+
+@keyframes slideUpFadeIn {
+    0% { transform: translateY(100%); opacity: 0; }
+    100% { transform: translateY(0); opacity: 1; }
+}
+
+.text-ticker-animate {
+    animation: slideUpFadeIn 0.3s cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
+}
+
+/* =========================================
+   10.TIMER CARD
+========================================= */
+.timer-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    position: relative;
+}
+
+.timer-label {
+    opacity: 0.7;
+    letter-spacing: 2px;
+}
+
+.timer-content {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 15px;
+    z-index: 2; /* Nổi lên trên nền icon mặt trăng */
+}
+
+/* Kiểu chữ cho phần hiển thị số */
+.timer-display h2 {
+    font-size: 5rem;
+    font-family: 'A', sans-serif;
+    margin: 0;
+    line-height: 1;
+    color: #1e3a5f; /* Xanh navy đậm tạo độ tương phản cao */
+}
+
+/* Chữ "H" (Giờ) hiển thị nhỏ kế bên số */
+.timer-unit {
+    font-size: 2.5rem;
+    opacity: 0.6;
+    font-family: 'B', sans-serif;
+    margin-left: 5px;
+}
+
+.timer-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.btn-small {
+    width: 55px;
+    height: 55px;
+    border-radius: 50%;
+    border: none;
+    background-color: rgba(255, 255, 255, 0.4);
+    color: #1e3a5f;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1.5);
+}
+
+.btn-small:hover {
+    background-color: #ffffff;
+    transform: translateY(-3px) scale(1.05);
+    box-shadow: 0 8px 15px rgba(0, 0, 0, 0.1);
+}
+
+.btn-small:active {
+    transform: translateY(2px) scale(0.95);
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.05);
+}
+
+/* Hiệu ứng Mặt trăng lơ lửng */
+.f-moon {
+    position: absolute;
+    top: 20px;
+    right: 40px;
+    opacity: 0.2;
+    transform: rotate(-20deg);
+    transition: all 0.5s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+.timer-card:hover .f-moon {
+    opacity: 0.5;
+    transform: rotate(0deg) translateY(-5px);
+}
+
+/* =========================================
+   11. FOOTER 
+========================================= */
+.site-footer {
+  background-color: #ebe7de; 
+  padding: 80px 40px 60px;
+  color: var(--text-dark);
+  font-family: 'A', sans-serif;
+}
+
+.footer-top {
+  display: flex;
+  justify-content: space-between;
+  max-width: 900px;
+  margin: 0 auto 80px;
+  flex-wrap: wrap;
+  gap: 40px;
+}
+
+.footer-left p {
+  font-size: 1.1rem;
+  font-weight: 500;
+  color: #5d7067;
+}
+
+.footer-left span {
+  margin: 0 10px;
+  color: #8da498;
+}
+
+.footer-right {
+  display: flex;
+  gap: 120px;
+}
+
+.footer-column {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.footer-column h4 {
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: #0e4e3b;
+  margin-bottom: 5px;
+}
+
+.footer-column a {
+  font-size: 1.1rem;
+  color: #5d7067;
+  font-weight: 600;
+  transition: color 0.3s ease;
+}
+
+.footer-column a:hover {
+  color: #0e4e3b;
+}
+
+.footer-bottom {
+  position: relative;
+  max-width: 900px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.theme-toggle {
+  background-color: #0e4e3b;
+  color: white;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2;
+  box-shadow: 0 4px 10px rgba(14, 78, 59, 0.2);
+  margin-bottom: -4px; 
+}
+
+.theme-toggle:hover {
+  transform: scale(1.05);
+  transition: transform 0.2s;
+}
+
+.ruler {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  width: 100%;
+  height: 40px;
+}
+
+.tick {
+  width: 2px;
+  border-radius: 2px;
+}
+
+.tick.minor {
+  height: 12px;
+  background-color: rgba(14, 78, 59, 0.15); /* Vạch mờ */
+}
+
+.tick.major {
+  height: 18px;
+  background-color: #0e4e3b; /* Vạch đậm */
+}
+
+.tick.center {
+  height: 38px;
+  background-color: #0e4e3b;
+}
+
+/* =========================================
+   HIỆU ỨNG CÁC BIỂU TƯỢNG XUẤT HIỆN TỪ RÌA (KHÔNG ĐỔI KÍCH THƯỚC)
+========================================= */
+.card-floaters {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.floater {
+  position: absolute;
+  opacity: 0;
+  /* Chuyển động 1 giây êm ái */
+  transition: all 0.3s ease-out; 
+}
+
+/* --- 0. Ô TÍM (AI) --- */
+/* Vị trí gốc: Đặt sẵn ở rìa, đẩy lệch đi khoảng 15px so với đích đến */
+.card-purple .f-star-1 { top: -20px; left: -30px; transform: translateY(15px) rotate(15deg); }
+.card-purple .f-star-2 { top: -10px; left: -80px; transform: translateY(15px) rotate(-10deg); }
+.card-purple .f-star-3 { top: -60px; left: 50px; transform: translateY(15px) rotate(25deg); }
+
+/* Khi Hover: Trượt 15px về vị trí chuẩn và hiện rõ dần */
+.card-purple:hover .f-star-1 { opacity: 1; transform: translateY(0) rotate(15deg); transition-delay: 0.1s; }
+.card-purple:hover .f-star-2 { opacity: 0.8; transform: translateY(0) rotate(-10deg); transition-delay: 0.2s; }
+.card-purple:hover .f-star-3 { opacity: 0.9; transform: translateY(0) rotate(25deg); transition-delay: 0.15s; }
+
+
+/* --- 1. Ô XANH NGỌC (ARTICLES) --- */
+/* Đặt sẵn ở hai góc thẻ, dịch lệch 10px */
+.card-mint .f-doc { top: -50px; left: -40px; transform: translate(10px, 10px) rotate(-15deg); }
+.card-mint .f-pen { top: -50px; right: -20px; transform: translate(-10px, 10px) rotate(15deg); }
+
+/* Hiện rõ và trượt nhẹ về đúng góc */
+.card-mint:hover .f-doc { opacity: 1; transform: translate(0, 0) rotate(-15deg); transition-delay: 0.1s; }
+.card-mint:hover .f-pen { opacity: 1; transform: translate(0, 0) rotate(15deg); transition-delay: 0.2s; }
+
+/* =========================================
+   CHART
+========================================= */
+/* Phủ mờ toàn bộ trang khi Modal hiện lên */
+.modal-overlay {
+    position: fixed;
+    top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(235, 231, 222, 0.4); /* Màu nền gốc pha trong suốt */
+    backdrop-filter: blur(15px); /* Hiệu ứng Kính mờ siêu đẹp */
+    -webkit-backdrop-filter: blur(15px);
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    pointer-events: none; /* Không cho click khi đang ẩn */
+    transition: opacity 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+/* Kích hoạt Modal */
+.modal-overlay.active {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* Nội dung khối Modal */
+.modal-content {
+    background: rgba(255, 255, 255, 0.7);
+    width: 90%;
+    max-width: 500px;
+    padding: 40px;
+    border-radius: 40px;
+    box-shadow: 
+        0 20px 40px rgba(0,0,0,0.1),
+        inset 0 0 0 2px rgba(255, 255, 255, 0.8);
+    transform: translateY(30px) scale(0.95);
+    transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    position: relative;
+}
+
+/* Nảy lên khi kích hoạt */
+.modal-overlay.active .modal-content {
+    transform: translateY(0) scale(1);
+}
+
+.close-btn {
+    position: absolute;
+    top: 20px; right: 20px;
+    background: rgba(255,255,255,0.8);
+    border: none;
+    width: 40px; height: 40px;
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.05);
+    transition: all 0.2s;
+}
+
+.close-btn:hover { background: #fff; transform: scale(1.1); }
+
+/* Hộp text AI Insight */
+.ai-insight-box {
+    background: rgba(168, 228, 207, 0.3); /* Màu xanh ngọc card-mint pha nhạt */
+    padding: 20px;
+    border-radius: 24px;
+    border: 1px solid rgba(255,255,255,0.6);
+}
+.insight-header { display: flex; align-items: center; gap: 8px; }
+
+/* =========================================
+   GIAO DIỆN CHATBOX AI 
+========================================= */
+.chatbox-wrapper {
+  position: fixed;
+  bottom: 30px;
+  right: 30px;
+  width: 360px;
+  border-radius: 20px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.15);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  
+  /* Cài đặt tàng hình và tụt xuống dưới lúc ban đầu */
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(20px);
+  transition: all 0.4s cubic-bezier(0.1, 1, 0.2, 1);
+
+  /* Hiệu ứng Frosted Glass */
+  background-color: rgba(246, 245, 238, 0.85); 
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px); 
+  border: 1px solid rgba(255, 255, 255, 0.5);
+}
+
+.chatbox-wrapper.active {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.chatbox-header {
+  background-color: #0c5140; 
+  color: white;
+  padding: 15px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-radius: 20px 20px 0 0;
+}
+
+.bot-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bot-avatar-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.bot-info h4 { font-size: 1.05rem; font-family: 'A', sans-serif; margin: 0; }
+.bot-info p { font-size: 0.8rem; font-weight: 500; opacity: 0.8; margin: 0; }
+
+.close-chat-btn {
+  background: none;
+  border: none;
+  color: white;
+  font-size: 1.8rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.2s;
+}
+.close-chat-btn:hover { transform: scale(1.2); }
+
+.chatbox-body {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 350px; /* Cố định chiều cao để cuộn */
+  overflow-y: auto;
+}
+
+/* Tin nhắn của Bot (Bên trái, nền trắng) */
+.bot-msg {
+  background-color: #ffffff;
+  color: #0c5140;
+  padding: 12px 16px;
+  border-radius: 16px 16px 16px 4px;
+  font-size: 0.95rem;
+  align-self: flex-start;
+  max-width: 85%;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+}
+
+/* Tin nhắn của Người dùng (Bên phải, nền xanh ngọc) */
+.user-msg {
+  background-color: #a8e4cf;
+  color: #0c5140;
+  padding: 12px 16px;
+  border-radius: 16px 16px 4px 16px;
+  font-size: 0.95rem;
+  align-self: flex-end;
+  max-width: 85%;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+}
+
+/* Khu vực nhập text */
+.chatbox-input-area {
+  padding: 15px;
+  background: rgba(255,255,255,0.5);
+  border-top: 1px solid rgba(0,0,0,0.05);
+  border-radius: 0 0 20px 20px;
+  display: flex;
+  gap: 10px;
+}
+
+.chatbox-input-area input {
+  flex: 1;
+  padding: 12px 15px;
+  border-radius: 20px;
+  border: 1px solid rgba(12, 81, 64, 0.2);
+  background: #ffffff;
+  font-family: 'B', sans-serif;
+  font-size: 0.95rem;
+  outline: none;
+}
+
+.chatbox-input-area input:focus {
+  border-color: #0c5140;
+}
+
+.chatbox-input-area button {
+  background: #0c5140;
+  color: white;
+  border: none;
+  width: 45px;
+  height: 45px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.2s, background 0.2s;
+}
+
+.chatbox-input-area button:hover {
+  background: #116e56;
+  transform: scale(1.05);
+}
+
+/* =========================================
+   1. MÀN HÌNH IPAD & MÁY TÍNH BẢNG (Dưới 992px)
+   LƯU Ý: Phải luôn đặt khung to lên trước
+========================================= */
+@media (max-width: 992px) {
+  .giant-heading {
+    font-size: 5.5rem;
+  }
+  .sparkle.left { left: -40px; width: 30px; }
+  .sparkle.right { right: -40px; width: 40px; }
+  
+  .work-grid .work-card {
+    grid-column: span 12 !important; 
+  }
+  
+  .work-card {
+    height: 480px; 
+  }
+}
+
+/* =========================================
+   2. MÀN HÌNH ĐIỆN THOẠI CHUNG (Dưới 768px)
+========================================= */
+@media (max-width: 768px) {
+  .card-row { flex-direction: column-reverse; text-align: left; align-items: flex-start; }
+  .card-icon { width: 80px; height: 80px; font-size: 2rem; }
+  
+  .footer-top { flex-direction: column; }
+  .footer-right { gap: 60px; }
+  .site-footer { padding: 60px 20px 40px; }
+  
+  .hero { padding: 120px 20px 60px; }
+  .sparkle { display: none; }
+
+  .work-grid {
+    display: flex !important;
+    flex-direction: column !important; /* Xếp dọc các thẻ bài từ trên xuống dưới */
+    gap: 30px !important; /* Thu hẹp khoảng cách giữa các thẻ bài còn 30px */
+  }
+
+  .work-grid .work-card {
+    width: 100% !important; /* Ép thẻ bài vừa khít 100% chiều ngang màn hình */
+  }
+}
+
+/* =========================================
+   3. MÀN HÌNH ĐIỆN THOẠI NHỎ (Dưới 480px - Cứu tinh cho màn 300-400px)
+========================================= */
+@media (max-width: 480px) {
+  /* Ép chữ tiêu đề nhỏ lại để không đâm lủng 2 bên mép điện thoại */
+  .giant-heading{
+    font-size: 2.8rem !important; 
+    letter-spacing: -1px !important;
+    word-break: break-word; /* Tự động bẻ chữ nếu từ tiếng Anh quá dài */
+  }
+
+  /* Thu gọn thẻ bài (Work Cards) */
+  .work-section {
+    padding: 0 15px 60px !important; 
+  }
+  .work-card {
+    height: 380px !important; /* Giảm chiều cao để lướt mượt hơn */
+    padding: 20px 15px !important; 
+    overflow: hidden !important; 
+  }
+  .card-header h2,
+  .card-header h3 {
+    font-size: 1.4rem !important; 
+    line-height: 1.15 !important;
+    word-wrap: break-word !important; 
+  }
+  .card-header .brand {
+    font-size: 0.7rem !important;
+  }
+}
