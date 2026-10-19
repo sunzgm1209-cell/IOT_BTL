@@ -61,7 +61,7 @@ document.addEventListener("DOMContentLoaded", function() {
                 console.log("Mô phỏng: BẬT Máy lạnh");
                 // TƯƠNG TÁC ESP32: 
                 // Gọi API gửi lệnh bắn xung hồng ngoại BẬT AC
-                // fetch('/api/ac/power?state=on');
+                fetch('/api/ac?action=power&val=on');
                 
             } else {
                 // Đổi UI sang TẮT
@@ -74,7 +74,7 @@ document.addEventListener("DOMContentLoaded", function() {
                 console.log("Mô phỏng: TẮT Máy lạnh");
                 // TƯƠNG TÁC ESP32: 
                 // Gọi API gửi lệnh bắn xung hồng ngoại TẮT AC
-                // fetch('/api/ac/power?state=off');
+                fetch('/api/ac?action=power&val=off');
             }
         });
     }
@@ -103,7 +103,7 @@ window.changeTemp = function(delta) {
         
         // TƯƠNG TÁC ESP32: 
         // Gửi mức nhiệt độ mới vừa chọn xuống vi điều khiển
-        // fetch(`/api/ac/temp?val=${currentTargetTemp}`);
+        fetch(`/api/ac?action=temp&val=${currentTargetTemp}`);
     }
 }
 
@@ -121,7 +121,7 @@ window.setMode = function(event, mode) {
     
     // TƯƠNG TÁC ESP32: 
     // Gửi lệnh chế độ (cool, dry, fan, auto) xuống mạch
-    // fetch(`/api/ac/mode?val=${mode}`);
+    fetch(`/api/ac?action=mode&val=${mode}`);
 }
 
 // --- E. Logic Tốc độ quạt (Interactive Fan Card) ---
@@ -152,7 +152,7 @@ window.toggleFanSpeed = function() {
     console.log("Mô phỏng: Đổi Tốc độ quạt thành " + newText);
     
     // TƯƠNG TÁC ESP32: 
-    // fetch(`/api/ac/fan?speed=${newText.toLowerCase()}`);
+    fetch(`/api/ac?action=fan&val=${newText.toLowerCase()}`);
 }
 
 // --- F. Logic Hẹn giờ (Sleep Timer) ---
@@ -182,7 +182,7 @@ window.changeTimer = function(delta) {
         // Gửi thông số hẹn giờ xuống vi điều khiển.
         // Tại firmware (C++), bạn có thể dùng xTimerCreate (Software Timer của FreeRTOS) 
         // để đếm lùi thời gian cực kỳ chuẩn xác và chuyên nghiệp.
-        // fetch(`/api/ac/timer?hours=${currentTimer}`);
+        fetch(`/api/ac?action=timer&val=${currentTimer}`);
     }
 }
 
@@ -334,3 +334,59 @@ document.addEventListener("DOMContentLoaded", function() {
   }
 
 });
+
+// ==========================================
+// WIFI
+// ==========================================
+window.openWifiModal = function(event) {
+    if(event) event.preventDefault();
+    document.getElementById('wifi-modal').classList.add('active');
+}
+
+window.closeWifiModal = function() {
+    document.getElementById('wifi-modal').classList.remove('active');
+    document.getElementById('wifi-status-msg').style.display = 'none';
+}
+
+window.submitWiFi = function() {
+    const ssid = document.getElementById('ssid-input').value.trim();
+    const pass = document.getElementById('pass-input').value.trim();
+    const statusMsg = document.getElementById('wifi-status-msg');
+    const btn = document.getElementById('connect-wifi-btn');
+
+    if (!ssid) {
+        statusMsg.style.display = 'block';
+        statusMsg.innerText = "Vui lòng nhập tên Wi-Fi!";
+        return;
+    }
+
+    // Đổi giao diện nút thành Loading
+    btn.innerText = "CONNECTING...";
+    btn.style.opacity = "0.7";
+    btn.disabled = true;
+    statusMsg.style.display = 'none';
+
+    // Gửi lệnh xuống ESP32
+    fetch(`/connect?ssid=${encodeURIComponent(ssid)}&pass=${encodeURIComponent(pass)}`)
+        .then(response => {
+            statusMsg.style.display = 'block';
+            statusMsg.style.color = '#37534a';
+            statusMsg.innerText = "Đã gửi cấu hình! Mạch đang khởi động lại...";
+            
+            // Đóng modal sau 3 giây
+            setTimeout(() => {
+                closeWifiModal();
+                btn.innerText = "CONNECT";
+                btn.style.opacity = "1";
+                btn.disabled = false;
+            }, 3000);
+        })
+        .catch(error => {
+            statusMsg.style.display = 'block';
+            statusMsg.style.color = '#d9534f';
+            statusMsg.innerText = "Lỗi kết nối đến mạch ESP32.";
+            btn.innerText = "CONNECT";
+            btn.style.opacity = "1";
+            btn.disabled = false;
+        });
+}

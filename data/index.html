@@ -15,6 +15,9 @@
             <a href="index.html" class="nav-item active">HOME <span class="slash">/</span></a>
             <a href="ac.html" class="nav-item">AC</a>
             <a href="#" id="open-ai-chat" class="nav-item">CHATBOX</a>
+            <a href="#" id="open-wifi-setup" class="nav-item" onclick="openWifiModal(event)">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            </a>
         </nav>
     </header>
 
@@ -191,6 +194,26 @@
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
         </button>
     </div>
+    </div>
+
+    <!-- Khung nhập Wi-Fi -->
+    <div id="wifi-modal" class="modal-overlay">
+        <div class="modal-content" style="max-width: 400px; text-align: center;">
+            <button class="close-btn" onclick="closeWifiModal()">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+            
+            <h2 style="font-family: 'A', sans-serif; color: #0c5140; margin-bottom: 5px;">Network Setup</h2>
+            <p style="color: #648275; font-size: 0.9rem; margin-bottom: 25px;">Kết nối thiết bị với mạng Wi-Fi nhà bạn</p>
+            
+            <div class="wifi-input-group">
+                <input type="text" id="ssid-input" placeholder="Tên Wi-Fi (SSID)" autocomplete="off">
+                <input type="password" id="pass-input" placeholder="Mật khẩu" autocomplete="off">
+                <button id="connect-wifi-btn" onclick="submitWiFi()">CONNECT</button>
+            </div>
+            
+            <p id="wifi-status-msg" style="margin-top: 15px; font-size: 0.85rem; color: #d9534f; font-weight: bold; display: none;"></p>
+        </div>
     </div>
 
     <script src="script.js"></script>

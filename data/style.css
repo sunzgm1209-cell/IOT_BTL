@@ -1046,6 +1046,58 @@ a { text-decoration: none; color: inherit; }
 }
 
 /* =========================================
+   UI NHẬP WI-FI (WIFI CONFIG)
+========================================= */
+.wifi-input-group {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.wifi-input-group input {
+    width: 100%;
+    padding: 15px 20px;
+    border-radius: 16px;
+    border: 1px solid rgba(12, 81, 64, 0.2);
+    background: rgba(255, 255, 255, 0.8);
+    font-family: 'B', sans-serif;
+    font-size: 1rem;
+    color: #0c5140;
+    outline: none;
+    box-sizing: border-box;
+    transition: border-color 0.3s;
+}
+
+.wifi-input-group input:focus {
+    border-color: #0c5140;
+}
+
+.wifi-input-group button {
+    width: 100%;
+    padding: 15px;
+    border-radius: 16px;
+    border: none;
+    background-color: #0c5140;
+    color: white;
+    font-family: 'A', sans-serif;
+    font-size: 1.1rem;
+    letter-spacing: 1px;
+    cursor: pointer;
+    box-shadow: 0 10px 20px rgba(12, 81, 64, 0.2);
+    transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+.wifi-input-group button:hover {
+    background-color: #116e56;
+    transform: translateY(-2px);
+    box-shadow: 0 15px 25px rgba(12, 81, 64, 0.3);
+}
+
+.wifi-input-group button:active {
+    transform: translateY(1px);
+}
+
+/* =========================================
    1. MÀN HÌNH IPAD & MÁY TÍNH BẢNG (Dưới 992px)
    LƯU Ý: Phải luôn đặt khung to lên trước
 ========================================= */
