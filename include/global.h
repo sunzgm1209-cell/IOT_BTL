@@ -5,6 +5,7 @@
 
 extern float glob_temperature;
 extern float glob_humidity;
+extern volatile bool sensorDataReady;
  
 extern String ssid;
 extern String password;

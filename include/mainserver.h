@@ -2,17 +2,44 @@
 #define ___MAIN_SERVER__
 #include <Arduino.h>
 #include <WiFi.h>
+#include <AsyncTCP.h>
+#include <ESPAsyncWebServer.h>
+#include <SPIFFS.h>
+#include <Preferences.h> 
+#include <ArduinoJson.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include <IRac.h>
+#include <IRutils.h>
+
 #include "global.h"
 
 #define LED1_PIN 48
 #define LED2_PIN 41
 #define BOOT_PIN 0
-//extern WebServer server;
 
-//extern bool isAPMode;
+#define MAX_HISTORY 96
 
+extern IRac ac;
 
+extern AsyncWebServer server;
+extern AsyncWebSocket ws;
 
+extern IRac ac;
+
+extern bool isAPMode;
+
+struct AiMessage {
+  char text[192];
+  char msgId[64];
+};
+
+struct SensorDataPoint {
+  float temp;
+  float hum;
+};
+
+extern QueueHandle_t aiQueue;
 
 void startAP();
 void setupServer();
@@ -20,4 +47,9 @@ void connectToWiFi();
 
 void main_server_task(void *pvParameters);
 
+void notifySensorData();
+void addHistoryData(float temp, float hum);
+void sendHistoryToWeb();
+
+void processAIChat(String text, String msgId);
 #endif

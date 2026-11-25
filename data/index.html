@@ -147,8 +147,9 @@
             <h2 id="modal-title" style="font-family: 'A', sans-serif; color: #0c5140; margin-bottom: 20px;">Stats</h2>
             
             <!-- Khung chứa Biểu đồ -->
-            <div class="chart-container" style="height: 200px; background: rgba(255,255,255,0.5); border-radius: 20px; margin-bottom: 20px;">
-                <p id="modal-chart-placeholder" style="text-align: center; padding-top: 80px; color: #648275; font-weight: bold;">[ Biểu đồ Chart.js ]</p>
+            <div class="chart-container" style="position: relative; height: 240px; background: rgba(255,255,255,0.5); border-radius: 20px; margin-bottom: 20px;">
+                <canvas id="chart24h" role="img" aria-label="Biểu đồ nhiệt độ và độ ẩm trong 24 giờ"></canvas>
+                <p id="modal-chart-status" role="status" style="position: absolute; inset: 50% 12px auto; transform: translateY(-50%); margin: 0; text-align: center; color: #648275; font-weight: bold;">Đang chờ dữ liệu lịch sử...</p>
             </div>
 
             <!-- Khung AI Insights -->
@@ -216,6 +217,7 @@
         </div>
     </div>
 
+    <script src="/chart.umd.min.js"></script>
     <script src="script.js"></script>
 </body>
 </html>

@@ -2,6 +2,7 @@
  
 float glob_temperature = 0;
 float glob_humidity = 0;
+volatile bool sensorDataReady = false;
  
 String ssid = "Akira";  
 String password = "21122006";      
