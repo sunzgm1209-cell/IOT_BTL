@@ -5,7 +5,14 @@ bool isAPMode = true;
 AsyncWebServer server(80); 
 AsyncWebSocket ws("/ws");
 Preferences preferences; // Đối tượng truy xuất Flash
-const char* GROQ_API_KEY = "";
+#ifndef GROQ_API_KEY
+#define GROQ_API_KEY ""
+#endif
+
+namespace
+{
+const char kGroqApiKey[] = GROQ_API_KEY;
+}
 
 unsigned long connect_start_ms = 0;
 bool connecting = false;
@@ -170,6 +177,18 @@ void processAIChat(String text, String msgId) {
     return;
   }
 
+  if (kGroqApiKey[0] == '\0') {
+    Serial.println("[AI] Chua cau hinh GROQ_API_KEY.");
+    JsonDocument errDoc;
+    errDoc["type"] = "ai_reply";
+    errDoc["msgId"] = msgId;
+    errDoc["reply"] = "Chức năng AI chưa được cấu hình API key.";
+    String errPayload;
+    serializeJson(errDoc, errPayload);
+    ws.textAll(errPayload);
+    return;
+  }
+
   Serial.println("\n[AI] Bat dau goi API Groq...");
   Serial.flush(); // Ép xuất log ngay lập tức để chống kẹt
 
@@ -187,7 +206,7 @@ void processAIChat(String text, String msgId) {
 
     if (https.begin(*client, "https://api.groq.com/openai/v1/chat/completions")) {
       https.addHeader("Content-Type", "application/json");
-      https.addHeader("Authorization", String("Bearer ") + GROQ_API_KEY);
+      https.addHeader("Authorization", String("Bearer ") + kGroqApiKey);
       https.addHeader("User-Agent", "ESP32-SmartAC/1.0");
 
       // Đóng gói JSON
@@ -271,12 +290,15 @@ void processAIChat(String text, String msgId) {
 // 1. HÀM PHÁT DỮ LIỆU CẢM BIẾN LÊN WEB (BROADCAST)
 // ==============================================================
 void notifySensorData() {
+  const SensorSnapshot sensor = getSensorSnapshot();
+  if (!sensor.ready) return;
+
   // Chỉ gửi khi có ít nhất 1 trình duyệt đang mở
   if (ws.count() > 0) {
     JsonDocument doc; 
     doc["type"] = "sensor";
-    doc["temp"] = glob_temperature;
-    doc["hum"] = glob_humidity;
+    doc["temp"] = sensor.temperature;
+    doc["hum"] = sensor.humidity;
     
     String jsonString;
     serializeJson(doc, jsonString);
@@ -287,21 +309,18 @@ void notifySensorData() {
 // ==============================================================
 // 2. HÀM XỬ LÝ LỆNH JSON TỪ WEB GỬI XUỐNG
 // ==============================================================
-void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
+void handleWebSocketMessage(AsyncWebSocketClient *client, void *arg, uint8_t *data, size_t len) {
   AwsFrameInfo *info = (AwsFrameInfo*)arg;
   if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT) {
-    data[len] = 0; // Đóng chuỗi
-    String message = (char*)data;
-    
     JsonDocument doc;
-    DeserializationError error = deserializeJson(doc, message);
+    DeserializationError error = deserializeJson(doc, data, len);
     if (error) {
       Serial.println("Loi parse JSON!");
       return;
     }
     
     // Đọc thông tin từ gói JSON
-    if (doc.containsKey("action") && doc.containsKey("val")) {
+    if (doc["action"].is<const char *>() && doc["val"].is<const char *>()) {
       String act = doc["action"].as<String>();
       act.trim();
       
@@ -317,6 +336,14 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
         BaseType_t res = xQueueSend(aiQueue, &msg, 0);
         if (res == pdTRUE) {
             Serial.println("[WS] Da nem thanh cong lenh AI vao Queue!");
+        } else {
+            JsonDocument errDoc;
+            errDoc["type"] = "ai_reply";
+            errDoc["msgId"] = msgId;
+            errDoc["reply"] = "Hàng đợi AI đang đầy. Vui lòng thử lại sau.";
+            String errPayload;
+            serializeJson(errDoc, errPayload);
+            client->text(errPayload);
         }
       } else {
         webAction = act;
@@ -335,7 +362,7 @@ void onEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType 
   } else if (type == WS_EVT_DISCONNECT) {
     Serial.printf("Trinh duyet dong ket noi! ID: %u\n", client->id());
   } else if (type == WS_EVT_DATA) {
-    handleWebSocketMessage(arg, data, len);
+    handleWebSocketMessage(client, arg, data, len);
   }
 }
 
@@ -441,9 +468,10 @@ void main_server_task(void *pvParameters)
   while (1)
   {
     const unsigned long now = millis();
-    if (sensorDataReady &&
+    const SensorSnapshot sensor = getSensorSnapshot();
+    if (sensor.ready && millis() - sensor.updatedAtMs <= SENSOR_STALE_TIMEOUT_MS &&
         (!hasHistorySample || now - lastHistorySampleMs >= historySampleIntervalMs)) {
-      addHistoryData(glob_temperature, glob_humidity);
+      addHistoryData(sensor.temperature, sensor.humidity);
       lastHistorySampleMs = now;
       hasHistorySample = true;
       sendHistoryToWeb();

@@ -154,6 +154,28 @@ function initWebSocket() {
             }
         } else if (data.type === 'history_24h') {
             updateHistoryChart(data);
+        } else if (data.type === 'tinyml_status') {
+            const status = document.getElementById('tinyml-status');
+            const score = document.getElementById('tinyml-score');
+            const probability = Number(data.score);
+
+            if (typeof data.anomaly !== 'boolean' || !Number.isFinite(probability)) {
+                console.error('Invalid tinyml_status message.');
+                return;
+            }
+
+            if (status) {
+                status.innerText = data.anomaly
+                    ? 'CẢNH BÁO: phát hiện điều kiện bất thường'
+                    : 'Bình thường';
+            }
+            if (score) score.innerText = `Điểm bất thường: ${(probability * 100).toFixed(1)}%`;
+
+            const panel = document.querySelector('.tinyml-panel');
+            if (panel) {
+                panel.classList.toggle('is-anomaly', data.anomaly);
+                panel.classList.add('has-result');
+            }
         } else if (data.type === 'ai_reply') {
             const typingMsg = document.getElementById(data.msgId);
             if (typingMsg) typingMsg.remove();

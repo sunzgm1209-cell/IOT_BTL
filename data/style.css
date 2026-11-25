@@ -122,6 +122,30 @@ a { text-decoration: none; color: inherit; }
   animation: slideUpFade 1.5s cubic-bezier(0.1, 1, 0.2, 1) both;
 }
 
+.tinyml-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  max-width: 900px;
+  margin: 0 auto 28px;
+  padding: 14px 20px;
+  border: 1px solid rgba(55, 83, 74, 0.18);
+  border-radius: 18px;
+  background: rgba(245, 247, 230, 0.8);
+}
+
+.tinyml-panel.is-anomaly {
+  color: #7a2c20;
+  border-color: rgba(180, 52, 36, 0.35);
+  background: rgba(255, 226, 218, 0.9);
+}
+
+.tinyml-panel #tinyml-score {
+  margin-left: auto;
+  color: var(--text-light);
+}
+
 .hero .hero-wrapper { animation-delay: 0.05s; }
 .work-section .work-card:nth-child(1) { animation-delay: 0.15s; }
 .work-section .work-card:nth-child(2) { animation-delay: 0.2s; }

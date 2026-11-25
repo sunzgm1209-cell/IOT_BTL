@@ -3,9 +3,17 @@
 #include <Arduino.h>
 #include <cstring>
 
-extern float glob_temperature;
-extern float glob_humidity;
-extern volatile bool sensorDataReady;
+struct SensorSnapshot {
+  float temperature;
+  float humidity;
+  unsigned long updatedAtMs;
+  bool ready;
+};
+
+constexpr unsigned long SENSOR_STALE_TIMEOUT_MS = 10000UL;
+
+SensorSnapshot getSensorSnapshot();
+void updateSensorSnapshot(float temperature, float humidity);
  
 extern String ssid;
 extern String password;
