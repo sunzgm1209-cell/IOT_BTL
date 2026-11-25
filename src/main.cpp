@@ -136,7 +136,7 @@ void sensor_task(void *pvParameters)
         glob_temperature = ((float)raw_temp / 1048576.0) * 200.0 - 50.0;
         sensorDataReady = true;
 
-        Serial.printf("[DHT20 BARE-METAL] Nhiet do: %.1f°C | Do am: %.1f%%\n", glob_temperature, glob_humidity);
+        Serial.printf("DATA:%.1f,%.1f\n", glob_temperature, glob_humidity);
         notifySensorData();
       }
       else 
