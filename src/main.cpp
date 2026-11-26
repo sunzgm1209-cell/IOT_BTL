@@ -6,6 +6,7 @@
 #include "internet_task.h"
 #include "sensor_task.h"
 #include "tinyml.h"
+#include "coreiot.h"
 
 QueueHandle_t aiQueue = NULL;
 
@@ -43,7 +44,8 @@ void setup()
       xTaskCreate(internet_task, "internet", 4096, NULL, 1, NULL) != pdPASS ||
       xTaskCreatePinnedToCore(tiny_ml_task, "TinyML_Task", 8192, NULL, 1, NULL, 1) != pdPASS ||
       xTaskCreate(sensor_task, "sensor", 4096, NULL, 1, NULL) != pdPASS ||
-      xTaskCreate(ai_processing_task, "ai_task", 12288, NULL, 2, NULL) != pdPASS) {
+      xTaskCreate(ai_processing_task, "ai_task", 12288, NULL, 2, NULL) != pdPASS ||
+      xTaskCreatePinnedToCore(coreiot_task, "CoreIOT_Task", 8192, NULL, 1, NULL, 1) != pdPASS) {
     Serial.println("Loi: Khong the khoi tao day du cac FreeRTOS task!");
     while (1) {
       vTaskDelay(pdMS_TO_TICKS(1000));
