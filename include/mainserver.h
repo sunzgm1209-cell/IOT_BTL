@@ -9,7 +9,7 @@
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
-#include <IRac.h>
+#include <ir_Electra.h>
 #include <IRutils.h>
 
 #include "global.h"
@@ -25,7 +25,7 @@
 extern AsyncWebServer server;
 extern AsyncWebSocket ws;
 
-extern IRac ac;
+extern IRElectraAc ac;
 
 extern bool isAPMode;
 extern QueueHandle_t acCommandQueue;
@@ -36,8 +36,11 @@ struct AiMessage {
 };
 
 struct ACCommand {
-  char action[8];
-  char value[16];
+  uint8_t count;
+  struct Item {
+    char action[8];
+    char value[16];
+  } items[3];
 };
 
 struct SensorDataPoint {
@@ -48,6 +51,8 @@ struct SensorDataPoint {
 extern QueueHandle_t aiQueue;
 
 bool queueACCommand(const String &action, const String &value);
+bool queueACCommandBatch(const char *const actions[], const char *const values[],
+                         uint8_t count);
 void startAP();
 void setupServer();
 void connectToWiFi();
@@ -55,8 +60,10 @@ void connectToWiFi();
 void main_server_task(void *pvParameters);
 
 void notifySensorData();
+void sendACStatusToWeb(AsyncWebSocketClient *targetClient = nullptr);
 void addHistoryData(float temp, float hum);
 void sendHistoryToWeb();
+void analyze24hData(const String &metric = "temp");
 
 void processAIChat(String text, String msgId);
 #endif

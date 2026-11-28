@@ -1,6 +1,7 @@
 #include "mainserver.h"
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 
 
 bool isAPMode = true;
@@ -19,7 +20,8 @@ namespace
 const char kGroqApiKey[] = GROQ_API_KEY;
 const char kGatewayApiToken[] = GATEWAY_API_TOKEN;
 
-bool normalizeACCommand(const String &action, const String &value, ACCommand &command) {
+bool normalizeACCommand(const String &action, const String &value,
+                        ACCommand::Item &command) {
   String normalizedAction = action;
   String normalizedValue = value;
   normalizedAction.trim();
@@ -33,25 +35,32 @@ bool normalizeACCommand(const String &action, const String &value, ACCommand &co
     if (normalizedValue != "on" && normalizedValue != "off") return false;
   } else if (normalizedAction == "temp") {
     const int temperature = normalizedValue.toInt();
-    if (temperature < 16 || temperature > 30 || String(temperature) != normalizedValue) return false;
+    if (temperature < 16 || temperature > 32 || String(temperature) != normalizedValue) return false;
   } else if (normalizedAction == "mode") {
     if (normalizedValue != "cool" && normalizedValue != "dry" &&
-        normalizedValue != "auto" && normalizedValue != "heat") return false;
+        normalizedValue != "auto" && normalizedValue != "heat" &&
+        normalizedValue != "fan") return false;
   } else if (normalizedAction == "fan") {
-    if (normalizedValue == "off") {
-      normalizedAction = "power";
-      normalizedValue = "off";
-    } else if (normalizedValue != "low" && normalizedValue != "min" &&
-               normalizedValue != "med" && normalizedValue != "medium" &&
-               normalizedValue != "high" && normalizedValue != "max" &&
-               normalizedValue != "auto") {
+    if (normalizedValue == "low" || normalizedValue == "min") normalizedValue = "1";
+    else if (normalizedValue == "med" || normalizedValue == "medium") normalizedValue = "2";
+    else if (normalizedValue == "high" || normalizedValue == "max") normalizedValue = "3";
+    if (normalizedValue != "1" && normalizedValue != "2" &&
+        normalizedValue != "3" && normalizedValue != "auto" &&
+        normalizedValue != "turbo" && normalizedValue != "silence") return false;
+  } else if (normalizedAction == "timer") {
+    char *end = nullptr;
+    const float timerHours = strtof(normalizedValue.c_str(), &end);
+    if (end == normalizedValue.c_str() || *end != '\0' ||
+        !std::isfinite(timerHours) || timerHours < 0.0f ||
+        timerHours > 8.0f ||
+        fabsf(timerHours * 2.0f - roundf(timerHours * 2.0f)) > 0.001f) {
       return false;
     }
-  } else if (normalizedAction == "timer") {
-    char *end = NULL;
-    const float hours = strtof(normalizedValue.c_str(), &end);
-    if (end == normalizedValue.c_str() || *end != '\0' ||
-        !std::isfinite(hours) || hours < 0.0f || hours > 8.0f) return false;
+    normalizedValue = String(timerHours, 1);
+  } else if (normalizedAction == "turbo" || normalizedAction == "silence") {
+    if (normalizedValue == "1" || normalizedValue == "true") normalizedValue = "on";
+    else if (normalizedValue == "0" || normalizedValue == "false") normalizedValue = "off";
+    if (normalizedValue != "on" && normalizedValue != "off") return false;
   } else {
     return false;
   }
@@ -72,7 +81,10 @@ bool connecting = false;
 QueueHandle_t acCommandQueue = NULL;
 
 const uint16_t kIrLedPin = 4; 
-IRac ac(kIrLedPin);
+IRElectraAc ac(kIrLedPin);
+uint8_t currentAcState[13] = {
+    0xCA, 0xF1, 0xE0, 0x00, 0x01, 0x00, 0x01,
+    0x00, 0x80, 0x00, 0x00, 0x45, 0x62};
 
 SensorDataPoint history24h[MAX_HISTORY];
 int historyIndex = 0;
@@ -128,45 +140,66 @@ void sendHistoryToWeb() {
   ws.textAll(jsonString);
 }
 
-void analyze24hData() {
+void analyze24hData(const String &metric) {
   SensorDataPoint snapshot[MAX_HISTORY];
   int count = 0;
   copyHistorySnapshot(snapshot, count);
-  if (count == 0) return;
 
   float minT = 99, maxT = -99, sumT = 0;
   float minH = 99, maxH = -99, sumH = 0;
 
-  for (int i = 0; i < count; i++) {
-    float t = snapshot[i].temp;
-    float h = snapshot[i].hum;
-    if (t < minT) minT = t; if (t > maxT) maxT = t; sumT += t;
-    if (h < minH) minH = h; if (h > maxH) maxH = h; sumH += h;
+  if (count > 0) {
+    for (int i = 0; i < count; i++) {
+      float t = snapshot[i].temp;
+      float h = snapshot[i].hum;
+      if (t < minT) minT = t; if (t > maxT) maxT = t; sumT += t;
+      if (h < minH) minH = h; if (h > maxH) maxH = h; sumH += h;
+    }
+  } else {
+    const SensorSnapshot current = getSensorSnapshot();
+    if (!current.ready) return;
+    minT = maxT = sumT = current.temperature;
+    minH = maxH = sumH = current.humidity;
+    count = 1;
   }
 
   float avgT = sumT / count;
   float avgH = sumH / count;
 
   // Đóng gói Prompt phân tích gửi Groq
-  String prompt = String("Đây là dữ liệu thời tiết trong phòng 24h qua:\n") +
+  String prompt = String("Đây là dữ liệu vi khí hậu trong phòng (") + String(count) + " mẫu gần nhất):\n" +
                  "- Nhiệt độ: Thấp nhất " + String(minT, 1) + "°C, Cao nhất " + String(maxT, 1) + "°C, Trung bình " + String(avgT, 1) + "°C\n" +
                  "- Độ ẩm: Thấp nhất " + String(minH, 1) + "%," + " Cao nhất " + String(maxH, 1) + "%," + " Trung bình " + String(avgH, 1) + "%\n" +
-                 "Hãy đưa ra nhận xét ngắn gọn (3 câu) về mức độ thoải mái, nguy cơ ẩm mốc/sức khỏe và khuyến nghị cài đặt nhiệt độ phòng phù hợp.";
+                 "Hãy đưa ra nhận xét ngắn gọn (2-3 câu) về mức độ thoải mái, nguy cơ ẩm mốc/sức khỏe và khuyến nghị cài đặt máy lạnh phù hợp.";
 
-  // Gọi hàm gửi sang Groq API đã viết sẵn
-  processAIChat(prompt, "analysis_24h");
+  const String normalizedMetric = metric == "hum" ? "hum" : "temp";
+  processAIChat(prompt, "analysis_24h:" + normalizedMetric);
 }
 
 // ==========================================
 // HÀM CHUYỂN ĐỔI LỆNH THÀNH XUNG HỒNG NGOẠI CASPER
 // ==========================================
 bool queueACCommand(const String &action, const String &value) {
-    if (acCommandQueue == NULL) {
+    const char *actions[] = {action.c_str()};
+    const char *values[] = {value.c_str()};
+    return queueACCommandBatch(actions, values, 1);
+}
+
+bool queueACCommandBatch(const char *const actions[], const char *const values[],
+                         uint8_t count) {
+    if (acCommandQueue == NULL || actions == nullptr || values == nullptr ||
+        count == 0 || count > 3) {
         return false;
     }
 
     ACCommand command = {};
-    if (!normalizeACCommand(action, value, command)) return false;
+    command.count = count;
+    for (uint8_t i = 0; i < count; ++i) {
+        if (actions[i] == nullptr || values[i] == nullptr ||
+            !normalizeACCommand(String(actions[i]), String(values[i]), command.items[i])) {
+            return false;
+        }
+    }
     return xQueueSend(acCommandQueue, &command, 0) == pdTRUE;
 }
 
@@ -176,53 +209,120 @@ void executeACCommand(String action, String val) {
     action.trim();
     val.trim();
     bool validCommand = true;
-    
-    // 1. NGUỒN (POWER)
+    ACStateSnapshot nextState = getACStateSnapshot();
+
     if (action == "power") {
-        if (val != "on" && val != "off" && val != "1" && val != "0" &&
-            val != "true" && val != "false") return;
-        glob_ac_state = (val == "on" || val == "1" || val == "true");
-        ac.next.power = glob_ac_state;
-        Serial.printf("[IR Casper] POWER: %s\n", ac.next.power ? "ON" : "OFF");
-    } 
-    // 2. NHIỆT ĐỘ (TEMP)
-    else if (action == "temp") {
+        nextState.power = (val == "on" || val == "1" || val == "true");
+        if (nextState.power) currentAcState[9] |= 0x20;
+        else currentAcState[9] &= static_cast<uint8_t>(~0x20);
+        Serial.printf("[IR Electra] POWER: %s\n", nextState.power ? "ON" : "OFF");
+    } else if (action == "temp") {
         int t = val.toInt();
-        if (t < 16 || t > 30) return;
-        glob_ac_temp = t;
-        ac.next.degrees = t;
-        Serial.printf("[IR Casper] TEMP: %d°C\n", t);
-    } 
-    // 3. CHẾ ĐỘ (MODE)
-    else if (action == "mode") {
-        if (val == "cool") ac.next.mode = stdAc::opmode_t::kCool;
-        else if (val == "dry") ac.next.mode = stdAc::opmode_t::kDry;
-        else if (val == "auto") ac.next.mode = stdAc::opmode_t::kAuto;
-        else if (val == "heat") ac.next.mode = stdAc::opmode_t::kHeat;
+        if (t < 16 || t > 32) return;
+        nextState.temp = t;
+        currentAcState[1] = static_cast<uint8_t>(0xD8 + t);
+        currentAcState[11] = t == 16 ? 0x41 : 0x40;
+        Serial.printf("[IR Electra] TEMP: %d C\n", t);
+    } else if (action == "mode") {
+        if (val == "auto") currentAcState[6] = (currentAcState[6] & 0xF8) | 0x00;
+        else if (val == "cool") currentAcState[6] = (currentAcState[6] & 0xF8) | 0x01;
+        else if (val == "dry") currentAcState[6] = (currentAcState[6] & 0xF8) | 0x02;
+        else if (val == "heat") currentAcState[6] = (currentAcState[6] & 0xF8) | 0x04;
+        else if (val == "fan") currentAcState[6] = (currentAcState[6] & 0xF8) | 0x06;
         else validCommand = false;
-        Serial.printf("[IR Casper] MODE: %s\n", val.c_str());
-    } 
-    // 4. TỐC ĐỘ QUẠT (FAN)
-    else if (action == "fan") {
-        if (val == "low" || val == "min") ac.next.fanspeed = stdAc::fanspeed_t::kMin;
-        else if (val == "med" || val == "medium") ac.next.fanspeed = stdAc::fanspeed_t::kMedium;
-        else if (val == "high" || val == "max") ac.next.fanspeed = stdAc::fanspeed_t::kMax;
-        else if (val == "auto") ac.next.fanspeed = stdAc::fanspeed_t::kAuto;
-        else validCommand = false;
-        Serial.printf("[IR Casper] FAN: %s\n", val.c_str());
-    } 
-    // 5. HẸN GIỜ TẮT (TIMER)
-    else if (action == "timer") {
-        float hours = val.toFloat();
-        if (hours > 0 && hours <= 8) {
-            ac.next.sleep = (int16_t)(hours * 60); // Đổi giờ sang phút
-            Serial.printf("[IR Casper] TIMER: %.1f gio (%d phut)\n", hours, ac.next.sleep);
-        } else if (hours == 0) {
-            ac.next.sleep = -1;
-            Serial.println("[IR Casper] TIMER: OFF");
+        if (validCommand) {
+            const bool heatMode = val == "heat";
+            currentAcState[2] = val == "dry" ? 0x00 : 0xE0;
+            const uint8_t powerFlag = currentAcState[9] & 0x20;
+            const uint8_t otherFlags =
+                currentAcState[9] & static_cast<uint8_t>(~0x30);
+            currentAcState[9] = otherFlags | powerFlag |
+                                (heatMode ? 0x10 : 0x00);
+            currentAcState[11] = 0x46;
+            strlcpy(nextState.mode, val.c_str(), sizeof(nextState.mode));
+        }
+        Serial.printf("[IR Electra] MODE: %s\n", val.c_str());
+    } else if (action == "fan") {
+        if (val == "1") {
+            currentAcState[4] = (currentAcState[4] & 0xF8) | 0x03;
+            currentAcState[5] &= 0x3F;
+            currentAcState[11] = 0x44;
+            nextState.fan = 1;
+            nextState.turbo = false;
+            nextState.silence = false;
+        } else if (val == "2") {
+            currentAcState[4] = (currentAcState[4] & 0xF8) | 0x01;
+            currentAcState[5] &= 0x3F;
+            currentAcState[11] = 0x44;
+            nextState.fan = 2;
+            nextState.turbo = false;
+            nextState.silence = false;
+        } else if (val == "3") {
+            currentAcState[4] = (currentAcState[4] & 0xF8) | 0x05;
+            currentAcState[5] &= 0x3F;
+            currentAcState[11] = 0x44;
+            nextState.fan = 3;
+            nextState.turbo = false;
+            nextState.silence = false;
+        } else if (val == "auto") {
+            currentAcState[4] = (currentAcState[4] & 0xF8) | 0x07;
+            currentAcState[5] &= 0x3F;
+            currentAcState[11] = 0x44;
+            nextState.fan = 0;
+            nextState.turbo = false;
+            nextState.silence = false;
+        } else if (val == "turbo") {
+            currentAcState[4] = (currentAcState[4] & 0xF8) | 0x05;
+            currentAcState[5] = (currentAcState[5] & 0x3F) | 0x40;
+            currentAcState[11] = 0x44;
+            nextState.fan = 3;
+            nextState.turbo = true;
+            nextState.silence = false;
+        } else if (val == "silence") {
+            currentAcState[4] = (currentAcState[4] & 0xF8) | 0x03;
+            currentAcState[5] = (currentAcState[5] & 0x3F) | 0x80;
+            currentAcState[11] = 0x44;
+            nextState.fan = 1;
+            nextState.turbo = false;
+            nextState.silence = true;
         } else {
             validCommand = false;
         }
+        Serial.printf("[IR Electra] FAN: %s\n", val.c_str());
+    } else if (action == "timer") {
+        const int timerHalfHours = static_cast<int>(roundf(val.toFloat() * 2.0f));
+        const int fullHours = timerHalfHours / 2;
+        currentAcState[4] =
+            (currentAcState[4] & 0x07) |
+            static_cast<uint8_t>(fullHours << 3);
+        currentAcState[5] =
+            (currentAcState[5] & 0xC0) |
+            ((timerHalfHours % 2) != 0 ? 0x1E : 0x00);
+        if (timerHalfHours == 0) currentAcState[9] &= 0xBF;
+        else currentAcState[9] |= 0x40;
+        currentAcState[11] = 0x4D;
+        nextState.timerHalfHours = timerHalfHours;
+        Serial.printf("[IR Electra] SLEEP TIMER: %.1f hours\n",
+                      timerHalfHours / 2.0f);
+    } else if (action == "turbo" || action == "silence") {
+        const bool enabled = val == "on" || val == "1" || val == "true";
+        const uint8_t flag = action == "turbo" ? 0x40 : 0x80;
+        const uint8_t oppositeFlag = action == "turbo" ? 0x80 : 0x40;
+        if (enabled) {
+            currentAcState[5] = (currentAcState[5] & static_cast<uint8_t>(~oppositeFlag)) | flag;
+            currentAcState[4] = (currentAcState[4] & 0xF8) |
+                                (action == "turbo" ? 0x05 : 0x03);
+            nextState.fan = action == "turbo" ? 3 : 1;
+        } else {
+            currentAcState[5] &= static_cast<uint8_t>(~flag);
+            currentAcState[4] = (currentAcState[4] & 0xF8) |
+                                (action == "turbo" ? 0x05 : 0x03);
+            nextState.fan = action == "turbo" ? 3 : 1;
+        }
+        currentAcState[11] = 0x44;
+        nextState.turbo = (currentAcState[5] & 0x40) != 0;
+        nextState.silence = (currentAcState[5] & 0x80) != 0;
+        Serial.printf("[IR Electra] %s: %s\n", action.c_str(), enabled ? "ON" : "OFF");
     } else {
         validCommand = false;
     }
@@ -232,37 +332,54 @@ void executeACCommand(String action, String val) {
         return;
     }
 
-    Serial.println("[IR DEBUG] Đang kích hoạt chân GPIO 4 bắn xung IR...");
-    
-    ac.sendAc(); // Hàm phát hồng ngoại
-    
-    Serial.println("[IR DEBUG] === ĐÃ BẮN XONG TÍN HIỆU IR MÁY LẠNH ===\n");
+    currentAcState[12] = IRElectraAc::calcChecksum(currentAcState);
+    ac.setRaw(currentAcState);
+    ac.send();
+    memcpy(currentAcState, ac.getRaw(), sizeof(currentAcState));
+    setACOperationalState(nextState);
+    Serial.printf("[IR Electra] Sent state on GPIO %u; checksum 0x%02X.\n\n",
+                  kIrLedPin, currentAcState[12]);
+    sendACStatusToWeb();
 }
 
+namespace {
+void sendAIWebReply(const String &msgId, const String &reply,
+                    const String &action = "", const String &val = "") {
+  if (ws.count() == 0) return;
+
+  JsonDocument wsDoc;
+  if (msgId.startsWith("analysis_24h")) {
+    wsDoc["type"] = "analysis_24h";
+    const int sep = msgId.indexOf(':');
+    wsDoc["metric"] = sep >= 0 ? msgId.substring(sep + 1) : "temp";
+  } else {
+    wsDoc["type"] = "ai_reply";
+    wsDoc["msgId"] = msgId;
+    if (action.length() > 0) {
+      wsDoc["action"] = action;
+      wsDoc["val"] = val;
+    }
+  }
+  wsDoc["reply"] = reply;
+
+  String wsPayload;
+  serializeJson(wsDoc, wsPayload);
+  ws.textAll(wsPayload);
+}
+} // namespace
+
 void processAIChat(String text, String msgId) {
+  const bool isAnalysis = msgId.startsWith("analysis_24h");
+
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("[AI] Lỗi: Không có mạng Internet.");
-    
-    // Gửi lỗi lên chatbox
-    JsonDocument errDoc;
-    errDoc["type"] = "ai_reply";
-    errDoc["msgId"] = msgId;
-    errDoc["reply"] = "Xin lỗi, mạch chưa kết nối Internet. Vui lòng kiểm tra lại Wi-Fi!";
-    String errPayload;
-    serializeJson(errDoc, errPayload);
-    ws.textAll(errPayload);
+    sendAIWebReply(msgId, "Xin lỗi, mạch chưa kết nối Internet. Vui lòng kiểm tra lại Wi-Fi!");
     return;
   }
 
   if (kGroqApiKey[0] == '\0') {
     Serial.println("[AI] Chua cau hinh GROQ_API_KEY.");
-    JsonDocument errDoc;
-    errDoc["type"] = "ai_reply";
-    errDoc["msgId"] = msgId;
-    errDoc["reply"] = "Chức năng AI chưa được cấu hình API key.";
-    String errPayload;
-    serializeJson(errDoc, errPayload);
-    ws.textAll(errPayload);
+    sendAIWebReply(msgId, isAnalysis ? "" : "Chức năng AI chưa được cấu hình API key.");
     return;
   }
 
@@ -294,14 +411,23 @@ void processAIChat(String text, String msgId) {
       JsonArray messages = reqDoc["messages"].to<JsonArray>();
       JsonObject sysMsg = messages.add<JsonObject>();
       sysMsg["role"] = "system";
-      sysMsg["content"] = "Bạn là Smart AC. Trả về DUY NHẤT 1 JSON: {\"action\":\"temp/power/fan/mode/timer\", \"val\":\"giá trị\", \"reply\":\"Câu trả lời thân thiện\"}. "
-                        "Quy tắc bắt buộc: "
-                        "1. User kêu nóng -> action: mode, val: cool (hoặc action: temp, val: số thấp). "
-                        "2. User kêu lạnh -> action: mode, val: heat. "
-                        "3. User kêu 'nồm', 'ẩm ướt', 'rít da' -> action: mode, val: dry. "
-                        "4. User kêu ồn, gió mạnh -> action: fan, val: low. "
-                        "5. User muốn tiết kiệm điện -> action: mode, val: auto. "
-                        "Không giải thích thêm ngoài JSON.";
+      if (isAnalysis) {
+        sysMsg["content"] = "Bạn là chuyên gia vi khí hậu Smart AC. Trả về DUY NHẤT 1 JSON: {\"reply\":\"Nhận xét ngắn gọn tiếng Việt (2-3 câu)\"}. Không giải thích thêm ngoài JSON.";
+      } else {
+        sysMsg["content"] = "Bạn là Smart AC. Trả về DUY NHẤT 1 JSON: {\"action\":\"temp/power/fan/mode/turbo/silence/timer/none\", \"val\":\"giá trị\", \"reply\":\"Câu trả lời thân thiện\"}. "
+                          "Quy tắc bắt buộc: "
+                          "1. Power dùng action power, val on/off. "
+                          "2. Nhiệt độ dùng action temp, val là số nguyên từ 16 đến 32. "
+                          "3. Quạt dùng action fan, val 1/2/3/auto/turbo/silence. "
+                          "4. Chế độ dùng action mode, val cool/dry/auto/heat/fan. "
+                          "5. Muốn yên tĩnh dùng action silence, val on; muốn gió mạnh dùng action turbo, val on. "
+                          "6. User kêu nóng -> action temp, val nhiệt độ mong muốn; user kêu lạnh -> tăng nhiệt độ. "
+                          "7. User kêu 'nồm', 'ẩm ướt', 'rít da' -> action mode, val dry. "
+                          "8. User muốn tiết kiệm điện -> action mode, val auto. "
+                          "9. Hẹn giờ ngủ/tắt máy dùng action timer, val là số giờ từ 0 đến 8, bước 0.5; val 0 để tắt timer. "
+                          "10. Nếu user chỉ trò chuyện/hỏi thông tin không cần chỉnh máy lạnh -> action none, val \"\". "
+                          "Không giải thích thêm ngoài JSON.";
+      }
       
       JsonObject userMsg = messages.add<JsonObject>();
       userMsg["role"] = "user";
@@ -321,47 +447,85 @@ void processAIChat(String text, String msgId) {
           Serial.println("[AI] Phản hồi gốc: " + payload);
           
           JsonDocument resDoc;
-          deserializeJson(resDoc, payload);
-          String aiContent = resDoc["choices"][0]["message"]["content"].as<String>();
-          
-          JsonDocument intentDoc;
-          deserializeJson(intentDoc, aiContent);
-          
-          String action = intentDoc["action"].as<String>();
-          String val = intentDoc["val"].as<String>();
-          String reply = intentDoc["reply"].as<String>();
+          if (deserializeJson(resDoc, payload)) {
+            sendAIWebReply(msgId, "AI trả về dữ liệu không hợp lệ. Vui lòng thử lại.");
+          } else {
+            String aiContent = resDoc["choices"][0]["message"]["content"] | "";
+            JsonDocument intentDoc;
+            if (deserializeJson(intentDoc, aiContent)) {
+              sendAIWebReply(msgId, aiContent.length() > 0 ? aiContent : "Không đọc được phản hồi từ AI.");
+            } else {
+              String reply = intentDoc["reply"] | "";
+              if (isAnalysis) {
+                sendAIWebReply(msgId, reply);
+              } else {
+                String action = intentDoc["action"] | "";
+                String val = intentDoc["val"] | "";
+                action.trim();
+                val.trim();
 
-          if (!queueACCommand(action, val)) {
-            reply = "Mạch đang bận hoặc lệnh điều khiển không hợp lệ. Vui lòng thử lại.";
-            action = "";
+                String loweredAction = action;
+                loweredAction.toLowerCase();
+                if (loweredAction.length() > 0 && loweredAction != "none" && loweredAction != "null") {
+                  if (!queueACCommand(action, val)) {
+                    reply = "Mạch đang bận hoặc lệnh điều khiển không hợp lệ. Vui lòng thử lại.";
+                    action = "";
+                    val = "";
+                  }
+                } else {
+                  action = "";
+                  val = "";
+                }
+
+                if (reply.length() == 0) {
+                  reply = "Đã xử lý yêu cầu của bạn.";
+                }
+                sendAIWebReply(msgId, reply, action, val);
+              }
+            }
           }
-
-          // Bắn lệnh ngược lên Web
-          JsonDocument wsDoc;
-          wsDoc["type"] = "ai_reply";
-          wsDoc["msgId"] = msgId;
-          wsDoc["action"] = action;
-          wsDoc["val"] = val;
-          wsDoc["reply"] = reply;
-          
-          String wsPayload;
-          serializeJson(wsDoc, wsPayload);
-          ws.textAll(wsPayload);
-          
         } else {
           Serial.printf("[AI LỖI] Máy chủ Groq từ chối (HTTP %d)\n", httpCode);
           Serial.println(https.getString());
+          sendAIWebReply(msgId, String("Máy chủ AI trả về lỗi HTTP ") + String(httpCode) + ". Vui lòng kiểm tra API key hoặc model.");
         }
       } else {
         Serial.printf("[AI LỖI] POST thất bại. Chi tiết: %s\n", https.errorToString(httpCode).c_str());
+        sendAIWebReply(msgId, "Không nhận được phản hồi từ máy chủ AI. Vui lòng thử lại sau.");
       }
       https.end();
     } else {
       Serial.println("[AI LỖI] Không thể mở kết nối HTTPS (Lỗi DNS hoặc Mạng).");
+      sendAIWebReply(msgId, "Không thể kết nối tới máy chủ AI (lỗi DNS hoặc mạng).");
     }
     delete client; // Giải phóng RAM siêu quan trọng
   } else {
     Serial.println("[AI LỖI] Tràn RAM! Không thể tạo WiFiClientSecure.");
+    sendAIWebReply(msgId, "Thiết bị đang thiếu bộ nhớ để gọi AI. Vui lòng thử lại.");
+  }
+}
+
+void sendACStatusToWeb(AsyncWebSocketClient *targetClient) {
+  if (targetClient == nullptr && ws.count() == 0) return;
+
+  const ACStateSnapshot acState = getACStateSnapshot();
+  JsonDocument doc;
+  doc["type"] = "ac_status";
+  doc["power"] = acState.power;
+  doc["temp"] = acState.temp;
+  doc["fan"] = acState.fan == 0 ? "auto" : String(acState.fan);
+  doc["mode"] = acState.mode;
+  doc["turbo"] = acState.turbo;
+  doc["silence"] = acState.silence;
+  doc["auto_tinyml"] = acState.autoTinyml;
+  doc["timer_half_hours"] = acState.timerHalfHours;
+
+  String jsonString;
+  serializeJson(doc, jsonString);
+  if (targetClient != nullptr) {
+    targetClient->text(jsonString);
+  } else {
+    ws.textAll(jsonString);
   }
 }
 
@@ -403,9 +567,11 @@ void handleWebSocketMessage(AsyncWebSocketClient *client, void *arg, uint8_t *da
       String act = doc["action"].as<String>();
       act.trim();
       
-      if (act.equalsIgnoreCase("chat")) {
+      if (act.equalsIgnoreCase("chat") || act.equalsIgnoreCase("analyze_24h")) {
         String chatText = doc["val"].as<String>();
-        String msgId = doc["msgId"].as<String>();
+        String msgId = act.equalsIgnoreCase("analyze_24h")
+                           ? String("analysis_24h")
+                           : (doc["msgId"] | String(""));
         
         AiMessage msg;
         memset(&msg, 0, sizeof(AiMessage));
@@ -415,7 +581,7 @@ void handleWebSocketMessage(AsyncWebSocketClient *client, void *arg, uint8_t *da
         BaseType_t res = xQueueSend(aiQueue, &msg, 0);
         if (res == pdTRUE) {
             Serial.println("[WS] Da nem thanh cong lenh AI vao Queue!");
-        } else {
+        } else if (!act.equalsIgnoreCase("analyze_24h")) {
             JsonDocument errDoc;
             errDoc["type"] = "ai_reply";
             errDoc["msgId"] = msgId;
@@ -431,6 +597,7 @@ void handleWebSocketMessage(AsyncWebSocketClient *client, void *arg, uint8_t *da
         String errorPayload;
         serializeJson(errorDoc, errorPayload);
         client->text(errorPayload);
+        sendACStatusToWeb(client);
       }
     }
   }
@@ -441,6 +608,7 @@ void onEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType 
   if (type == WS_EVT_CONNECT) {
     Serial.printf("Co trinh duyet ket noi! ID: %u\n", client->id());
     sendHistoryToWeb();
+    sendACStatusToWeb(client);
   } else if (type == WS_EVT_DISCONNECT) {
     Serial.printf("Trinh duyet dong ket noi! ID: %u\n", client->id());
   } else if (type == WS_EVT_DATA) {
@@ -505,6 +673,7 @@ void setupServer()
   // 1. API cung cấp dữ liệu cảm biến & trạng thái TinyML cho Python Gateway
   server.on("/api/gateway/telemetry", HTTP_GET, [](AsyncWebServerRequest *request) {
     const SensorSnapshot sensor = getSensorSnapshot();
+    const ACStateSnapshot acState = getACStateSnapshot();
     JsonDocument doc;
 
     doc["device_id"] = "YoloUNO_ESP32S3";
@@ -515,9 +684,14 @@ void setupServer()
     }
     doc["anomaly_score"] = glob_anomaly_score;
     doc["is_anomaly"] = glob_is_anomaly;
-    doc["ac_state"] = glob_ac_state;
-    doc["ac_temp"] = glob_ac_temp;
-    doc["auto_tinyml"] = glob_auto_tinyml;
+    doc["ac_state"] = acState.power;
+    doc["ac_temp"] = acState.temp;
+    doc["ac_fan"] = acState.fan == 0 ? "auto" : String(acState.fan);
+    doc["ac_turbo"] = acState.turbo;
+    doc["ac_silence"] = acState.silence;
+    doc["ac_mode"] = acState.mode;
+    doc["ac_timer_half_hours"] = acState.timerHalfHours;
+    doc["auto_tinyml"] = acState.autoTinyml;
     doc["rssi"] = WiFi.RSSI();
     doc["uptime_s"] = millis() / 1000;
     doc["node_online"] = WiFi.status() == WL_CONNECTED &&
@@ -537,9 +711,19 @@ void setupServer()
 
     const bool hasPower = request->hasParam("power");
     const bool hasTemp = request->hasParam("temp");
+    const bool hasFan = request->hasParam("fan");
+    const bool hasMode = request->hasParam("mode");
+    const bool hasTurbo = request->hasParam("turbo");
+    const bool hasSilence = request->hasParam("silence");
+    const bool hasTimer = request->hasParam("timer");
     const bool hasAuto = request->hasParam("auto_tinyml");
     const uint8_t parameterCount = static_cast<uint8_t>(hasPower) +
                                    static_cast<uint8_t>(hasTemp) +
+                                   static_cast<uint8_t>(hasFan) +
+                                   static_cast<uint8_t>(hasMode) +
+                                   static_cast<uint8_t>(hasTurbo) +
+                                   static_cast<uint8_t>(hasSilence) +
+                                   static_cast<uint8_t>(hasTimer) +
                                    static_cast<uint8_t>(hasAuto);
     if (parameterCount != 1) {
       request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Missing or invalid control parameters\"}");
@@ -554,14 +738,26 @@ void setupServer()
         request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid auto_tinyml value\"}");
         return;
       }
-      glob_auto_tinyml = value == "true" || value == "1";
+      setAutoTinymlState(value == "true" || value == "1");
+      sendACStatusToWeb();
       request->send(202, "application/json", "{\"status\":\"accepted\"}");
       return;
     }
 
-    const String action = hasPower ? "power" : "temp";
-    const String value = request->getParam(hasPower ? "power" : "temp")->value();
-    ACCommand normalizedCommand = {};
+    const String action = hasPower ? "power" :
+                          hasTemp ? "temp" :
+                          hasFan ? "fan" :
+                          hasMode ? "mode" :
+                          hasTurbo ? "turbo" :
+                          hasSilence ? "silence" : "timer";
+    const String parameter = hasPower ? "power" :
+                             hasTemp ? "temp" :
+                             hasFan ? "fan" :
+                             hasMode ? "mode" :
+                             hasTurbo ? "turbo" :
+                             hasSilence ? "silence" : "timer";
+    const String value = request->getParam(parameter)->value();
+    ACCommand::Item normalizedCommand = {};
     if (!normalizeACCommand(action, value, normalizedCommand)) {
       request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid control value\"}");
       return;
@@ -579,12 +775,15 @@ void setupServer()
   server.begin();
   Serial.println("Async Web Server & WebSocket da chay!");
 
-  ac.next.protocol = decode_type_t::GREE; // ĐỔI SANG HÃNG NHÀ BẠN: DAIKIN, LG, GREE, MITSUBISHI_AC, TOSHIBA_AC, SAMSUNG_AC...
-  ac.next.model = 1;
-  ac.next.power = false; // Mặc định tắt
-  ac.next.degrees = 25;  // Mặc định 25 độ
-  ac.next.mode = stdAc::opmode_t::kCool; // Mặc định Cool
-  ac.next.fanspeed = stdAc::fanspeed_t::kAuto; // Mặc định Auto
+  ac.begin();
+  ac.setRaw(currentAcState);
+  ACStateSnapshot initialState = {};
+  initialState.power = (currentAcState[9] & 0x20) != 0;
+  initialState.temp = 25;
+  initialState.fan = 2;
+  initialState.timerHalfHours = 0;
+  strlcpy(initialState.mode, "cool", sizeof(initialState.mode));
+  setACOperationalState(initialState);
 }
 
 // ========== Main Task (Chạy bởi FreeRTOS) ==========
@@ -644,7 +843,10 @@ void main_server_task(void *pvParameters)
     // ==============================================================
     ACCommand command;
     while (xQueueReceive(acCommandQueue, &command, 0) == pdTRUE) {
-      executeACCommand(String(command.action), String(command.value));
+      for (uint8_t i = 0; i < command.count; ++i) {
+        executeACCommand(String(command.items[i].action),
+                         String(command.items[i].value));
+      }
     }
     
     // ==============================================================
