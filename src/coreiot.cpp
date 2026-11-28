@@ -5,6 +5,7 @@
 #include <ArduinoJson.h>
 #include <HTTPUpdate.h>
 #include <cmath>
+#include <cstring>
 
 #include "global.h"
 #include "mainserver.h"
@@ -22,9 +23,35 @@ const char *CURRENT_FW_TITLE = "YoloUNO_SmartAC";
 const char *CURRENT_FW_VERSION = "1.0.1";
 // ====================================================
 
-bool glob_ac_state = false;
-int glob_ac_temp = 25;
-bool glob_auto_tinyml = false;
+namespace
+{
+    portMUX_TYPE acStateMux = portMUX_INITIALIZER_UNLOCKED;
+    ACStateSnapshot acState = {false, 25, 2, false, false, "cool", false, 0};
+} // namespace
+
+ACStateSnapshot getACStateSnapshot()
+{
+    portENTER_CRITICAL(&acStateMux);
+    const ACStateSnapshot snapshot = acState;
+    portEXIT_CRITICAL(&acStateMux);
+    return snapshot;
+}
+
+void setACOperationalState(const ACStateSnapshot &snapshot)
+{
+    portENTER_CRITICAL(&acStateMux);
+    const bool autoTinyml = acState.autoTinyml;
+    acState = snapshot;
+    acState.autoTinyml = autoTinyml;
+    portEXIT_CRITICAL(&acStateMux);
+}
+
+void setAutoTinymlState(bool enabled)
+{
+    portENTER_CRITICAL(&acStateMux);
+    acState.autoTinyml = enabled;
+    portEXIT_CRITICAL(&acStateMux);
+}
 
 namespace
 {
@@ -92,7 +119,36 @@ namespace
 
             if (method == "getStateAC")
             {
-                mqttClient.publish(respTopic.c_str(), glob_ac_state ? "true" : "false");
+                const ACStateSnapshot state = getACStateSnapshot();
+                mqttClient.publish(respTopic.c_str(), state.power ? "true" : "false");
+            }
+            else if (method == "getSleepTimerAC")
+            {
+                const ACStateSnapshot state = getACStateSnapshot();
+                const String timerHours = String(state.timerHalfHours / 2.0f, 1);
+                mqttClient.publish(respTopic.c_str(), timerHours.c_str());
+            }
+            else if (method == "setSleepTimerAC")
+            {
+                if (doc["params"].is<bool>() ||
+                    (!doc["params"].is<int>() && !doc["params"].is<float>())) {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                    return;
+                }
+                const float timerHours = doc["params"].as<float>();
+                const int timerHalfHours = static_cast<int>(roundf(timerHours * 2.0f));
+                if (!std::isfinite(timerHours) || timerHours < 0.0f ||
+                    timerHours > 8.0f ||
+                    fabsf(timerHours * 2.0f - timerHalfHours) > 0.001f) {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                    return;
+                }
+                if (queueACCommand("timer", String(timerHours, 1))) {
+                    const String response = String(timerHours, 1);
+                    mqttClient.publish(respTopic.c_str(), response.c_str());
+                } else {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                }
             }
             else if (method == "setStateAC")
             {
@@ -109,7 +165,8 @@ namespace
             }
             else if (method == "getTempAC")
             {
-                String tempStr = String(glob_ac_temp);
+                const ACStateSnapshot state = getACStateSnapshot();
+                String tempStr = String(state.temp);
                 mqttClient.publish(respTopic.c_str(), tempStr.c_str());
             }
             else if (method == "setTempAC")
@@ -119,7 +176,7 @@ namespace
                     return;
                 }
                 const float requestedTemp = doc["params"].as<float>();
-                if (!std::isfinite(requestedTemp) || requestedTemp < 16.0f || requestedTemp > 30.0f) {
+                if (!std::isfinite(requestedTemp) || requestedTemp < 16.0f || requestedTemp > 32.0f) {
                     mqttClient.publish(respTopic.c_str(), "false");
                     return;
                 }
@@ -131,9 +188,87 @@ namespace
                     mqttClient.publish(respTopic.c_str(), "false");
                 }
             }
+            else if (method == "getFanAC")
+            {
+                const ACStateSnapshot state = getACStateSnapshot();
+                const String fanValue = state.fan == 0 ? "auto" : String(state.fan);
+                mqttClient.publish(respTopic.c_str(), fanValue.c_str());
+            }
+            else if (method == "setFanAC")
+            {
+                String fanValue;
+                if (doc["params"].is<const char *>()) {
+                    fanValue = doc["params"].as<String>();
+                } else if (doc["params"].is<int>()) {
+                    fanValue = String(doc["params"].as<int>());
+                } else {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                    return;
+                }
+                if (queueACCommand("fan", fanValue)) {
+                    mqttClient.publish(respTopic.c_str(), fanValue.c_str());
+                } else {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                }
+            }
+            else if (method == "getModeAC")
+            {
+                const ACStateSnapshot acState = getACStateSnapshot();
+                mqttClient.publish(respTopic.c_str(), acState.mode);
+            }
+            else if (method == "setModeAC")
+            {
+                if (!doc["params"].is<const char *>()) {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                    return;
+                }
+                const String mode = doc["params"].as<String>();
+                if (queueACCommand("mode", mode)) {
+                    mqttClient.publish(respTopic.c_str(), mode.c_str());
+                } else {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                }
+            }
+            else if (method == "getTurboAC")
+            {
+                const ACStateSnapshot state = getACStateSnapshot();
+                mqttClient.publish(respTopic.c_str(), state.turbo ? "true" : "false");
+            }
+            else if (method == "setTurboAC")
+            {
+                if (!doc["params"].is<bool>()) {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                    return;
+                }
+                const bool enabled = doc["params"].as<bool>();
+                if (queueACCommand("turbo", enabled ? "on" : "off")) {
+                    mqttClient.publish(respTopic.c_str(), enabled ? "true" : "false");
+                } else {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                }
+            }
+            else if (method == "getSilenceAC")
+            {
+                const ACStateSnapshot state = getACStateSnapshot();
+                mqttClient.publish(respTopic.c_str(), state.silence ? "true" : "false");
+            }
+            else if (method == "setSilenceAC")
+            {
+                if (!doc["params"].is<bool>()) {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                    return;
+                }
+                const bool enabled = doc["params"].as<bool>();
+                if (queueACCommand("silence", enabled ? "on" : "off")) {
+                    mqttClient.publish(respTopic.c_str(), enabled ? "true" : "false");
+                } else {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                }
+            }
             else if (method == "getStateAUTO")
             {
-                mqttClient.publish(respTopic.c_str(), glob_auto_tinyml ? "true" : "false");
+                const ACStateSnapshot state = getACStateSnapshot();
+                mqttClient.publish(respTopic.c_str(), state.autoTinyml ? "true" : "false");
             }
             else if (method == "setStateAUTO")
             {
@@ -141,12 +276,14 @@ namespace
                     mqttClient.publish(respTopic.c_str(), "false");
                     return;
                 }
-                glob_auto_tinyml = doc["params"].as<bool>();
-                Serial.printf("[CoreIOT RPC] AUTO_TINYML -> %s\n", glob_auto_tinyml ? "ON" : "OFF");
+                const bool autoEnabled = doc["params"].as<bool>();
+                setAutoTinymlState(autoEnabled);
+                Serial.printf("[CoreIOT RPC] AUTO_TINYML -> %s\n", autoEnabled ? "ON" : "OFF");
 
-                String attr = String("{\"auto_tinyml\":") + (glob_auto_tinyml ? "true" : "false") + "}";
+                String attr = String("{\"auto_tinyml\":") + (autoEnabled ? "true" : "false") + "}";
                 mqttClient.publish("v1/devices/me/attributes", attr.c_str());
-                mqttClient.publish(respTopic.c_str(), glob_auto_tinyml ? "true" : "false");
+                mqttClient.publish(respTopic.c_str(), autoEnabled ? "true" : "false");
+                sendACStatusToWeb();
             }
         }
         // 2. XU LY CAP NHAT FIRMWARE OTA (CA KHI PUSH TRUC TIEP VA KHI HOI LUC KHOI DONG)
@@ -250,14 +387,20 @@ void coreiot_task(void *pvParameters)
                 std::isfinite(sensor.temperature) &&
                 std::isfinite(sensor.humidity))
             {
+                const ACStateSnapshot acState = getACStateSnapshot();
                 JsonDocument doc;
                 doc["temperature"] = sensor.temperature;
                 doc["humidity"] = sensor.humidity;
                 doc["anomaly_score"] = glob_anomaly_score;
                 doc["is_anomaly"] = glob_is_anomaly;
-                doc["ac_state"] = glob_ac_state;
-                doc["ac_temp"] = glob_ac_temp;
-                doc["auto_tinyml"] = glob_auto_tinyml;
+                doc["ac_state"] = acState.power;
+                doc["ac_temp"] = acState.temp;
+                doc["ac_fan"] = acState.fan == 0 ? "auto" : String(acState.fan);
+                doc["ac_turbo"] = acState.turbo;
+                doc["ac_silence"] = acState.silence;
+                doc["ac_mode"] = acState.mode;
+                doc["ac_timer_half_hours"] = acState.timerHalfHours;
+                doc["auto_tinyml"] = acState.autoTinyml;
 
                 String payload;
                 serializeJson(doc, payload);
