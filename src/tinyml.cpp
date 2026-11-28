@@ -1,22 +1,16 @@
 #include "tinyml.h"
 #include "global.h"
+#include "coreiot.h"
 #include <ArduinoJson.h>
 #include <ESPAsyncWebServer.h>
 #include <cmath>
 
-// Đổi thành 1 khi đã hoàn thiện phần phát hồng ngoại điều khiển máy lạnh Casper
-#define ENABLE_AUTO_AC 0
-
 // Ngưỡng xác suất bất thường (0.0 -> 1.0) khớp với tập dữ liệu đã hiệu chuẩn
 constexpr float ANOMALY_THRESHOLD = 0.70f;
 constexpr unsigned long AUTO_AC_COOLDOWN_MS = 300000UL; // Nghỉ 5 phút giữa các lần tự động bật AC
-
-// Tham chiếu WebSocket từ mainserver.cpp để đẩy cảnh báo lên giao diện Web
 extern AsyncWebSocket ws;
 
-#if ENABLE_AUTO_AC
-extern void executeACCommand(String action, String val);
-#endif
+extern bool queueACCommand(const String &action, const String &value);
 
 // Định nghĩa biến toàn cục chia sẻ trạng thái TinyML
 float glob_anomaly_score = 0.0f;
@@ -153,24 +147,26 @@ void tiny_ml_task(void *pvParameters)
         }
 
         // 5. Tự động kích hoạt AC khi phát hiện bất thường (mở khóa khi xong phần IR)
-#if ENABLE_AUTO_AC
-        if (isAnomaly && (millis() - lastAutoAcTime > AUTO_AC_COOLDOWN_MS))
+        if (glob_auto_tinyml && isAnomaly &&
+            (millis() - lastAutoAcTime > AUTO_AC_COOLDOWN_MS))
         {
-            lastAutoAcTime = millis();
             Serial.println("[TinyML -> AC] Kích hoạt điều hòa xử lý vi khí hậu bất thường...");
+            bool queued = queueACCommand("power", "on");
             if (sensor.humidity > 80.0f)
             {
-                executeACCommand("power", "on");
-                executeACCommand("mode", "dry");
+                queued = queueACCommand("mode", "dry") && queued;
             }
             else
             {
-                executeACCommand("power", "on");
-                executeACCommand("mode", "cool");
-                executeACCommand("temp", "25");
+                queued = queueACCommand("mode", "cool") && queued;
+                queued = queueACCommand("temp", "25") && queued;
+            }
+            if (queued) {
+                lastAutoAcTime = millis();
+            } else {
+                Serial.println("[TinyML -> AC] Hang doi day; chua gui duoc day du lenh.");
             }
         }
-#endif
 
         vTaskDelay(pdMS_TO_TICKS(5000));
     }
