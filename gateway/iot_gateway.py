@@ -126,8 +126,8 @@ def on_message(client, _userdata, msg):
         elif method == "setTempAC":
             if isinstance(params, bool) or not isinstance(params, (int, float)):
                 raise ValueError("AC temperature parameter must be numeric")
-            if not math.isfinite(params) or not 16 <= params <= 30:
-                raise ValueError("AC temperature must be between 16 and 30")
+            if not math.isfinite(params) or not 16 <= params <= 32:
+                raise ValueError("AC temperature must be between 16 and 32")
             target_temp = int(math.floor(params + 0.5))
             response = requests.post(
                 ESP32_CTRL_URL,
@@ -137,6 +137,24 @@ def on_message(client, _userdata, msg):
             )
             response.raise_for_status()
             response_data = target_temp
+        elif method == "setSleepTimerAC":
+            if isinstance(params, bool) or not isinstance(params, (int, float)):
+                raise ValueError("Sleep timer parameter must be numeric")
+            if (
+                not math.isfinite(params)
+                or not 0 <= params <= 8
+                or abs(params * 2 - round(params * 2)) > 1e-9
+            ):
+                raise ValueError("Sleep timer must be between 0 and 8 in 0.5-hour steps")
+            timer_hours = round(params * 2) / 2
+            response = requests.post(
+                ESP32_CTRL_URL,
+                params={"timer": f"{timer_hours:.1f}"},
+                headers={"X-Gateway-Token": GATEWAY_API_TOKEN},
+                timeout=3,
+            )
+            response.raise_for_status()
+            response_data = timer_hours
         elif method == "setStateAUTO":
             if not isinstance(params, bool):
                 raise ValueError("AUTO TinyML parameter must be boolean")
@@ -148,7 +166,74 @@ def on_message(client, _userdata, msg):
             )
             response.raise_for_status()
             response_data = params
-        elif method in ("getStateAC", "getTempAC", "getStateAUTO"):
+        elif method == "getTempAC":
+            response = requests.get(ESP32_API_URL, timeout=3)
+            response.raise_for_status()
+            telemetry = response.json()
+            if not isinstance(telemetry, dict):
+                raise ValueError("ESP32 telemetry response must be a JSON object")
+            value = int(telemetry["ac_temp"])
+            if not 16 <= value <= 32:
+                raise ValueError("ESP32 AC temperature response is invalid")
+            response_data = value
+        elif method == "setFanAC":
+            if isinstance(params, bool) or not isinstance(params, (str, int)):
+                raise ValueError("AC fan parameter must be string or integer")
+            fan_value = str(params).strip().lower()
+            fan_aliases = {
+                "low": "1",
+                "min": "1",
+                "med": "2",
+                "medium": "2",
+                "high": "3",
+                "max": "3",
+            }
+            fan_value = fan_aliases.get(fan_value, fan_value)
+            if fan_value not in ("1", "2", "3", "auto", "turbo", "silence"):
+                raise ValueError("Unsupported AC fan value")
+            response = requests.post(
+                ESP32_CTRL_URL,
+                params={"fan": fan_value},
+                headers={"X-Gateway-Token": GATEWAY_API_TOKEN},
+                timeout=3,
+            )
+            response.raise_for_status()
+            response_data = fan_value
+        elif method == "setModeAC":
+            if not isinstance(params, str):
+                raise ValueError("AC mode parameter must be a string")
+            mode_value = params.strip().lower()
+            if mode_value not in ("cool", "dry", "auto", "heat", "fan"):
+                raise ValueError("Unsupported AC mode")
+            response = requests.post(
+                ESP32_CTRL_URL,
+                params={"mode": mode_value},
+                headers={"X-Gateway-Token": GATEWAY_API_TOKEN},
+                timeout=3,
+            )
+            response.raise_for_status()
+            response_data = mode_value
+        elif method in ("setTurboAC", "setSilenceAC"):
+            if not isinstance(params, bool):
+                raise ValueError("AC feature parameter must be boolean")
+            param_name = "turbo" if method == "setTurboAC" else "silence"
+            response = requests.post(
+                ESP32_CTRL_URL,
+                params={param_name: "on" if params else "off"},
+                headers={"X-Gateway-Token": GATEWAY_API_TOKEN},
+                timeout=3,
+            )
+            response.raise_for_status()
+            response_data = params
+        elif method in (
+            "getStateAC",
+            "getStateAUTO",
+            "getFanAC",
+            "getModeAC",
+            "getTurboAC",
+            "getSilenceAC",
+            "getSleepTimerAC",
+        ):
             response = requests.get(ESP32_API_URL, timeout=3)
             response.raise_for_status()
             telemetry = response.json()
@@ -156,17 +241,28 @@ def on_message(client, _userdata, msg):
                 raise ValueError("ESP32 telemetry response must be a JSON object")
             key = {
                 "getStateAC": "ac_state",
-                "getTempAC": "ac_temp",
                 "getStateAUTO": "auto_tinyml",
+                "getFanAC": "ac_fan",
+                "getModeAC": "ac_mode",
+                "getTurboAC": "ac_turbo",
+                "getSilenceAC": "ac_silence",
+                "getSleepTimerAC": "ac_timer_half_hours",
             }[method]
             value = telemetry[key]
-            if method in ("getStateAC", "getStateAUTO") and not isinstance(value, bool):
-                raise ValueError("ESP32 state response must be boolean")
-            if method == "getTempAC":
-                value = int(value)
-                if not 16 <= value <= 30:
-                    raise ValueError("ESP32 AC temperature response is invalid")
-            response_data = value
+            if method == "getSleepTimerAC":
+                if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 16:
+                    raise ValueError("ESP32 sleep timer response is invalid")
+                response_data = value / 2
+            elif method in ("getStateAC", "getStateAUTO", "getTurboAC", "getSilenceAC"):
+                if not isinstance(value, bool):
+                    raise ValueError("ESP32 state response must be boolean")
+                response_data = value
+            elif method in ("getFanAC", "getModeAC"):
+                if not isinstance(value, str):
+                    raise ValueError("ESP32 string state response is invalid")
+                response_data = value
+            else:
+                response_data = value
         else:
             raise ValueError(f"Unsupported RPC method: {method!r}")
 
@@ -321,7 +417,7 @@ def run_gateway():
                     or not isinstance(is_anomaly, bool)
                     or not isinstance(ac_state, bool)
                     or not isinstance(auto_tinyml, bool)
-                    or not 16 <= ac_temp <= 30
+                    or not 16 <= ac_temp <= 32
                 ):
                     raise ValueError("ESP32 telemetry contains invalid sensor or AC values")
 
@@ -364,6 +460,15 @@ def run_gateway():
                     "gw_node_online": True,
                     "gw_wifi_rssi": rssi,
                 }
+                for optional_key in (
+                    "ac_fan",
+                    "ac_mode",
+                    "ac_turbo",
+                    "ac_silence",
+                    "ac_timer_half_hours",
+                ):
+                    if optional_key in data:
+                        telemetry[optional_key] = data[optional_key]
                 publish_child_telemetry(client, telemetry)
                 print(
                     f"[{now_str}] LAN->CoreIoT OK | Temp: {temp:.1f}°C "

@@ -76,7 +76,6 @@ class GatewayRpcTests(unittest.TestCase):
             None,
             self.message("43", b'{"method":"setTempAC","params":24.5}'),
         )
-
         self.assertEqual(post.call_args.kwargs["params"], {"temp": "25"})
         self.assertEqual(
             self.client.published[-1],
@@ -91,6 +90,69 @@ class GatewayRpcTests(unittest.TestCase):
                 ),
                 1,
             ),
+        )
+
+    @patch.object(iot_gateway.requests, "post")
+    def test_forwards_half_hour_sleep_timer_setting(self, post):
+        post.return_value = self.post_response
+
+        iot_gateway.on_message(
+            self.client,
+            None,
+            self.message("53", b'{"method":"setSleepTimerAC","params":5.5}'),
+        )
+
+        self.assertEqual(post.call_args.kwargs["params"], {"timer": "5.5"})
+        self.assertEqual(
+            json.loads(self.client.published[-1][1])["data"],
+            5.5,
+        )
+
+    @patch.object(iot_gateway.requests, "post")
+    def test_rejects_sleep_timer_values_outside_half_hour_steps(self, post):
+        iot_gateway.on_message(
+            self.client,
+            None,
+            self.message("54", b'{"method":"setSleepTimerAC","params":5.25}'),
+        )
+
+        post.assert_not_called()
+        error_response = json.loads(self.client.published[-1][1])
+        self.assertEqual(error_response["id"], 54)
+        self.assertIn("error", error_response["data"])
+
+    @patch.object(iot_gateway.requests, "get")
+    def test_reads_sleep_timer_in_half_hour_units(self, get):
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {"ac_timer_half_hours": 11}
+        get.return_value = response
+
+        iot_gateway.on_message(
+            self.client,
+            None,
+            self.message("55", b'{"method":"getSleepTimerAC","params":null}'),
+        )
+
+        self.assertEqual(
+            json.loads(self.client.published[-1][1])["data"],
+            5.5,
+        )
+
+    @patch.object(iot_gateway.requests, "post")
+    def test_forwards_maximum_supported_temperature(self, post):
+        post.return_value = self.post_response
+
+        iot_gateway.on_message(
+            self.client,
+            None,
+            self.message("47", b'{"method":"setTempAC","params":32}'),
+        )
+
+        self.assertEqual(post.call_args.kwargs["params"], {"temp": "32"})
+        self.assertEqual(
+            json.loads(self.client.published[-1][1])["data"],
+            32,
         )
 
     @patch.object(iot_gateway.requests, "post")
@@ -170,6 +232,60 @@ class GatewayRpcTests(unittest.TestCase):
                 1,
             ),
         )
+
+    @patch.object(iot_gateway.requests, "get")
+    def test_reads_maximum_supported_temperature(self, get):
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {"ac_temp": 32}
+        get.return_value = response
+
+        iot_gateway.on_message(
+            self.client,
+            None,
+            self.message("48", b'{"method":"getTempAC","params":null}'),
+        )
+
+        self.assertEqual(
+            json.loads(self.client.published[-1][1])["data"],
+            32,
+        )
+
+    @patch.object(iot_gateway.requests, "post")
+    def test_forwards_fan_mode_and_features_rpcs(self, post):
+        post.return_value = self.post_response
+
+        iot_gateway.on_message(
+            self.client,
+            None,
+            self.message("49", b'{"method":"setFanAC","params":"high"}'),
+        )
+        self.assertEqual(post.call_args.kwargs["params"], {"fan": "3"})
+        self.assertEqual(json.loads(self.client.published[-1][1])["data"], "3")
+
+        iot_gateway.on_message(
+            self.client,
+            None,
+            self.message("50", b'{"method":"setModeAC","params":"dry"}'),
+        )
+        self.assertEqual(post.call_args.kwargs["params"], {"mode": "dry"})
+        self.assertEqual(json.loads(self.client.published[-1][1])["data"], "dry")
+
+        iot_gateway.on_message(
+            self.client,
+            None,
+            self.message("51", b'{"method":"setTurboAC","params":true}'),
+        )
+        self.assertEqual(post.call_args.kwargs["params"], {"turbo": "on"})
+        self.assertIs(json.loads(self.client.published[-1][1])["data"], True)
+
+        iot_gateway.on_message(
+            self.client,
+            None,
+            self.message("52", b'{"method":"setSilenceAC","params":false}'),
+        )
+        self.assertEqual(post.call_args.kwargs["params"], {"silence": "off"})
+        self.assertIs(json.loads(self.client.published[-1][1])["data"], False)
 
     def test_registers_child_device_with_gateway_mqtt_api(self):
         publish_info = Mock(
