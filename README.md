@@ -66,24 +66,32 @@ convenient default and is not suitable for an untrusted/public environment.
 
 ## Optional Python gateway
 
-Install dependencies and configure its LAN endpoint and **gateway device**
-token. The ESP32 address can change when DHCP leases change, so set the current
-LAN address explicitly.
+This optional script polls the ESP32 over the LAN and uses CoreIOT's Gateway
+MQTT API to register the ESP32 as a child device and forward telemetry/RPC.
+Create a separate CoreIOT device for the Python gateway, enable **Is gateway**
+for it, and use that device's access token below. This token is different from
+the ESP32 firmware's `COREIOT_TOKEN`. The child device is created on first
+connection; its default name is `YoloUNO_ESP32S3`.
 
 ```powershell
 python -m pip install -r gateway/requirements.txt
 $env:ESP32_BASE_URL = "http://192.168.1.15"
-$env:COREIOT_TOKEN = "gateway-device-access-token"
+$env:COREIOT_GATEWAY_TOKEN = "gateway-device-access-token"
+$env:COREIOT_CHILD_DEVICE_NAME = "YoloUNO_ESP32S3"
 $env:GATEWAY_API_TOKEN = "same-random-local-shared-secret"
 python gateway/iot_gateway.py
 ```
 
-Optional settings: `COREIOT_HOST`, `COREIOT_PORT`, `POLL_INTERVAL_SEC`, and
-`CSV_LOG_FILE`. Set `GATEWAY_API_TOKEN` to the same value used when building
-the firmware; it authenticates gateway control requests. The gateway requires
-the ESP32 and host computer to be reachable on the same LAN. Gateway RPC
-updates are accepted asynchronously; the ESP32 may take a short time to send
-the IR command.
+`COREIOT_GATEWAY_TOKEN` authenticates the Python gateway, while
+`GATEWAY_API_TOKEN` must match the value used to build the ESP32 firmware and
+authenticates local control requests. The ESP32 and host computer must be
+reachable on the same LAN. Optional settings: `COREIOT_HOST`, `COREIOT_PORT`,
+`POLL_INTERVAL_SEC`, and `CSV_LOG_FILE`.
+
+This uses the Gateway MQTT API, not an IoT Gateway connector plugin. It creates
+the child device relation in CoreIOT but does not add a connector to the
+separate Gateway Management UI. Gateway RPC updates are accepted asynchronously;
+the ESP32 may take a short time to send the IR command.
 
 Run the gateway RPC tests with
 `python -m unittest discover -s gateway -p "test_*.py"`.
