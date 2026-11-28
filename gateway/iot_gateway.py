@@ -14,7 +14,10 @@ import requests
 ESP32_BASE_URL = os.getenv("ESP32_BASE_URL", "").rstrip("/")
 COREIOT_HOST = os.getenv("COREIOT_HOST", "app.coreiot.io")
 COREIOT_PORT = int(os.getenv("COREIOT_PORT", "1883"))
-COREIOT_TOKEN = os.getenv("COREIOT_TOKEN", "").strip()
+COREIOT_GATEWAY_TOKEN = os.getenv("COREIOT_GATEWAY_TOKEN", "").strip()
+COREIOT_CHILD_DEVICE_NAME = os.getenv(
+    "COREIOT_CHILD_DEVICE_NAME", "YoloUNO_ESP32S3"
+).strip()
 GATEWAY_API_TOKEN = os.getenv("GATEWAY_API_TOKEN", "").strip()
 POLL_INTERVAL_SEC = max(1, int(os.getenv("POLL_INTERVAL_SEC", "4")))
 CSV_LOG_FILE = os.getenv(
@@ -72,23 +75,43 @@ def publish_json(client, topic, payload):
 def on_connect(client, _userdata, _flags, reason_code, _properties=None):
     if reason_code == 0:
         print(f"[MQTT] Da ket noi CoreIoT ({COREIOT_HOST})")
-        client.subscribe("v1/devices/me/rpc/request/+")
+        client.subscribe("v1/gateway/rpc")
+        result = client.publish(
+            "v1/gateway/connect",
+            json.dumps({"device": COREIOT_CHILD_DEVICE_NAME}),
+            qos=1,
+        )
+        if result.rc != mqtt.MQTT_ERR_SUCCESS:
+            print(
+                "[Gateway] Khong the dang ky child device sau khi ket noi lai "
+                f"(ma loi {result.rc})"
+            )
     else:
         print(f"[MQTT] Ket noi CoreIoT that bai: {reason_code}")
 
 
 def on_message(client, _userdata, msg):
     request_id = None
+    device_name = None
     try:
-        request_id = msg.topic.rsplit("/", 1)[-1]
-        if not request_id.isdigit():
-            raise ValueError("RPC request id must be numeric")
         payload = json.loads(msg.payload.decode("utf-8"))
         if not isinstance(payload, dict):
             raise ValueError("RPC payload must be a JSON object")
 
-        method = payload.get("method")
-        params = payload.get("params")
+        device_name = payload.get("device")
+        if device_name != COREIOT_CHILD_DEVICE_NAME:
+            print(f"[MQTT RPC] Bo qua thiet bi khong ho tro: {device_name!r}")
+            return
+
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            raise ValueError("Gateway RPC data must be an object")
+        request_id = data.get("id")
+        if isinstance(request_id, bool) or not isinstance(request_id, int):
+            raise ValueError("Gateway RPC id must be an integer")
+
+        method = data.get("method")
+        params = data.get("params")
         if method in ("setStateAC", "gwSetAC"):
             if not isinstance(params, bool):
                 raise ValueError("AC power parameter must be boolean")
@@ -99,11 +122,7 @@ def on_message(client, _userdata, msg):
                 timeout=3,
             )
             response.raise_for_status()
-            client.publish(
-                f"v1/devices/me/rpc/response/{request_id}",
-                json.dumps(params),
-                qos=1,
-            )
+            response_data = params
         elif method == "setTempAC":
             if isinstance(params, bool) or not isinstance(params, (int, float)):
                 raise ValueError("AC temperature parameter must be numeric")
@@ -117,11 +136,7 @@ def on_message(client, _userdata, msg):
                 timeout=3,
             )
             response.raise_for_status()
-            client.publish(
-                f"v1/devices/me/rpc/response/{request_id}",
-                str(target_temp),
-                qos=1,
-            )
+            response_data = target_temp
         elif method == "setStateAUTO":
             if not isinstance(params, bool):
                 raise ValueError("AUTO TinyML parameter must be boolean")
@@ -132,11 +147,7 @@ def on_message(client, _userdata, msg):
                 timeout=3,
             )
             response.raise_for_status()
-            client.publish(
-                f"v1/devices/me/rpc/response/{request_id}",
-                json.dumps(params),
-                qos=1,
-            )
+            response_data = params
         elif method in ("getStateAC", "getTempAC", "getStateAUTO"):
             response = requests.get(ESP32_API_URL, timeout=3)
             response.raise_for_status()
@@ -155,20 +166,38 @@ def on_message(client, _userdata, msg):
                 value = int(value)
                 if not 16 <= value <= 30:
                     raise ValueError("ESP32 AC temperature response is invalid")
-            client.publish(
-                f"v1/devices/me/rpc/response/{request_id}",
-                json.dumps(value),
-                qos=1,
-            )
+            response_data = value
         else:
-            print(f"[MQTT RPC] Bo qua phuong thuc khong ho tro: {method!r}")
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, requests.RequestException) as error:
+            raise ValueError(f"Unsupported RPC method: {method!r}")
+
+        publish_json(
+            client,
+            "v1/gateway/rpc",
+            {"device": device_name, "id": request_id, "data": response_data},
+        )
+    except (
+        UnicodeDecodeError,
+        json.JSONDecodeError,
+        KeyError,
+        TypeError,
+        ValueError,
+        OverflowError,
+        requests.RequestException,
+    ) as error:
         print(f"[Gateway RPC] Khong the chuyen tiep RPC: {error}")
-        if request_id and request_id.isdigit():
-            client.publish(
-                f"v1/devices/me/rpc/response/{request_id}",
-                json.dumps({"error": str(error)}),
-                qos=1,
+        if (
+            isinstance(request_id, int)
+            and not isinstance(request_id, bool)
+            and device_name == COREIOT_CHILD_DEVICE_NAME
+        ):
+            publish_json(
+                client,
+                "v1/gateway/rpc",
+                {
+                    "device": device_name,
+                    "id": request_id,
+                    "data": {"error": str(error)},
+                },
             )
 
 
@@ -177,7 +206,7 @@ def create_mqtt_client():
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     except AttributeError:
         client = mqtt.Client()
-    client.username_pw_set(COREIOT_TOKEN)
+    client.username_pw_set(COREIOT_GATEWAY_TOKEN)
     client.on_connect = on_connect
     client.on_message = on_message
     client.reconnect_delay_set(min_delay=1, max_delay=30)
@@ -194,15 +223,56 @@ def connect_mqtt(client):
             time.sleep(5)
 
 
+def connect_child_device(client):
+    payload = {"device": COREIOT_CHILD_DEVICE_NAME}
+    result = client.publish(
+        "v1/gateway/connect", json.dumps(payload), qos=1
+    )
+    if result.rc != mqtt.MQTT_ERR_SUCCESS:
+        raise RuntimeError(
+            f"Khong the dang ky child device voi CoreIoT (ma loi {result.rc})"
+        )
+    result.wait_for_publish(timeout=10)
+    if not result.is_published():
+        raise RuntimeError("Het thoi gian cho CoreIoT xac nhan child device")
+    print(f"[Gateway] Da dang ky child device: {COREIOT_CHILD_DEVICE_NAME}")
+
+
+def disconnect_child_device(client):
+    result = client.publish(
+        "v1/gateway/disconnect",
+        json.dumps({"device": COREIOT_CHILD_DEVICE_NAME}),
+        qos=1,
+    )
+    if result.rc != mqtt.MQTT_ERR_SUCCESS:
+        print(
+            "[Gateway] Khong the thong bao child device ngat ket noi "
+            f"(ma loi {result.rc})"
+        )
+        return
+    result.wait_for_publish(timeout=5)
+
+
+def publish_child_telemetry(client, values):
+    payload = {
+        COREIOT_CHILD_DEVICE_NAME: [
+            {"ts": int(time.time() * 1000), "values": values}
+        ]
+    }
+    return publish_json(client, "v1/gateway/telemetry", payload)
+
+
 def run_gateway():
     global total_anomaly_events, last_anomaly_state
 
     if not ESP32_BASE_URL:
         raise RuntimeError("Can cau hinh ESP32_BASE_URL, vi du http://192.168.1.15")
-    if not COREIOT_TOKEN:
+    if not COREIOT_GATEWAY_TOKEN:
         raise RuntimeError(
-            "Can cau hinh COREIOT_TOKEN bang access token rieng cua gateway device."
+            "Can cau hinh COREIOT_GATEWAY_TOKEN bang access token cua gateway device."
         )
+    if not COREIOT_CHILD_DEVICE_NAME:
+        raise RuntimeError("COREIOT_CHILD_DEVICE_NAME khong duoc de trong.")
     if not GATEWAY_API_TOKEN:
         raise RuntimeError("Can cau hinh GATEWAY_API_TOKEN de xac thuc lenh toi ESP32.")
 
@@ -212,8 +282,14 @@ def run_gateway():
     connect_mqtt(client)
     client.loop_start()
 
-    print(f"[Gateway] Lay du lieu tu ESP32 tai {ESP32_API_URL}")
+    child_connected = False
     try:
+        connect_child_device(client)
+        child_connected = True
+        print(
+            f"[Gateway] Lay du lieu cho {COREIOT_CHILD_DEVICE_NAME} "
+            f"tu ESP32 tai {ESP32_API_URL}"
+        )
         while True:
             now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             try:
@@ -224,7 +300,7 @@ def run_gateway():
                     raise ValueError("ESP32 telemetry response must be a JSON object")
 
                 if not data.get("ready", False) or not data.get("node_online", False):
-                    publish_json(client, "v1/devices/me/telemetry", {"gw_node_online": False})
+                    publish_child_telemetry(client, {"gw_node_online": False})
                     print(f"[{now_str}] Node ESP32 chua co du lieu moi.")
                     time.sleep(POLL_INTERVAL_SEC)
                     continue
@@ -288,7 +364,7 @@ def run_gateway():
                     "gw_node_online": True,
                     "gw_wifi_rssi": rssi,
                 }
-                publish_json(client, "v1/devices/me/telemetry", telemetry)
+                publish_child_telemetry(client, telemetry)
                 print(
                     f"[{now_str}] LAN->CoreIoT OK | Temp: {temp:.1f}°C "
                     f"(TB: {temp_avg:.1f}°C) | Hum: {hum:.1f}% "
@@ -302,11 +378,13 @@ def run_gateway():
                 OverflowError,
             ) as error:
                 print(f"[{now_str}] Loi doc telemetry ESP32: {error}")
-                publish_json(client, "v1/devices/me/telemetry", {"gw_node_online": False})
+                publish_child_telemetry(client, {"gw_node_online": False})
 
             time.sleep(POLL_INTERVAL_SEC)
     finally:
         session.close()
+        if child_connected:
+            disconnect_child_device(client)
         client.loop_stop()
         client.disconnect()
 
