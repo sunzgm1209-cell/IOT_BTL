@@ -1,4 +1,4 @@
-#include "../include/global.h"
+#include "global.h"
  
 namespace
 {
@@ -23,9 +23,6 @@ void updateSensorSnapshot(float temperature, float humidity)
   sensorSnapshot.ready = true;
   portEXIT_CRITICAL(&sensorSnapshotMux);
 }
- 
-String ssid = "Akira";  
-String password = "21122006";      
  
 String wifi_ssid = "";         
 String wifi_password = "";

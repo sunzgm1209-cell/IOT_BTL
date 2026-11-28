@@ -15,9 +15,6 @@ constexpr unsigned long SENSOR_STALE_TIMEOUT_MS = 10000UL;
 SensorSnapshot getSensorSnapshot();
 void updateSensorSnapshot(float temperature, float humidity);
  
-extern String ssid;
-extern String password;
- 
 extern String wifi_ssid;
 extern String wifi_password;
  
