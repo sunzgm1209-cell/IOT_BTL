@@ -10,7 +10,8 @@ constexpr float ANOMALY_THRESHOLD = 0.70f;
 constexpr unsigned long AUTO_AC_COOLDOWN_MS = 300000UL; // Nghỉ 5 phút giữa các lần tự động bật AC
 extern AsyncWebSocket ws;
 
-extern bool queueACCommand(const String &action, const String &value);
+extern bool queueACCommandBatch(const char *const actions[],
+                                const char *const values[], uint8_t count);
 
 // Định nghĩa biến toàn cục chia sẻ trạng thái TinyML
 float glob_anomaly_score = 0.0f;
@@ -28,6 +29,7 @@ namespace
     alignas(16) uint8_t tensor_arena[kTensorArenaSize];
 
     bool isModelReady = false;
+    bool hasAutoTriggered = false;
     unsigned long lastAutoAcTime = 0;
 } // namespace
 
@@ -146,22 +148,21 @@ void tiny_ml_task(void *pvParameters)
             ws.textAll(payload);
         }
 
-        // 5. Tự động kích hoạt AC khi phát hiện bất thường (mở khóa khi xong phần IR)
-        if (glob_auto_tinyml && isAnomaly &&
-            (millis() - lastAutoAcTime > AUTO_AC_COOLDOWN_MS))
+        // 5. Tự động kích hoạt AC khi phát hiện bất thường
+        if (getACStateSnapshot().autoTinyml && isAnomaly &&
+            (!hasAutoTriggered || (millis() - lastAutoAcTime > AUTO_AC_COOLDOWN_MS)))
         {
             Serial.println("[TinyML -> AC] Kích hoạt điều hòa xử lý vi khí hậu bất thường...");
-            bool queued = queueACCommand("power", "on");
-            if (sensor.humidity > 80.0f)
-            {
-                queued = queueACCommand("mode", "dry") && queued;
-            }
-            else
-            {
-                queued = queueACCommand("mode", "cool") && queued;
-                queued = queueACCommand("temp", "25") && queued;
-            }
+            const char *actions[] = {"power", "mode", "temp"};
+            const char *values[] = {
+                "on",
+                sensor.humidity > 80.0f ? "dry" : "cool",
+                "25"};
+            const uint8_t commandCount = sensor.humidity > 80.0f ? 2 : 3;
+            const bool queued =
+                queueACCommandBatch(actions, values, commandCount);
             if (queued) {
+                hasAutoTriggered = true;
                 lastAutoAcTime = millis();
             } else {
                 Serial.println("[TinyML -> AC] Hang doi day; chua gui duoc day du lenh.");
