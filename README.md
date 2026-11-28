@@ -36,6 +36,7 @@ CoreIOT RPC / Python Gateway / Web UI / AI Chatbox -> acCommandQueue -> main_ser
 | `data/` | Giao diện Web cục bộ (`index.html`, `ac.html`, `script.js`, `style.css`, `chart.umd.min.js`) nạp vào SPIFFS |
 | `tinyML/` | Script thu thập dữ liệu (`collect_data.py`), dataset (`sensor_data_merged.csv`), huấn luyện & export model (`TFL_For_MCU.py`) |
 | `gateway/` | Python IoT Gateway (`iot_gateway.py`), thư viện (`requirements.txt`), log CSV và unit test (`test_iot_gateway.py`) |
+| `ir_capture/` | Project PlatformIO phụ dùng thu mã xung hồng ngoại từ remote điều hòa thật (`GPIO 5`, xem `ir_capture/README.md`) |
 
 ### Sơ đồ chân phần cứng (ESP32-S3 / YoloUNO)
 
@@ -51,11 +52,13 @@ CoreIOT RPC / Python Gateway / Web UI / AI Chatbox -> acCommandQueue -> main_ser
 ## 3. Hướng dẫn Build & Nạp Firmware (PlatformIO)
 
 ### Yêu cầu
-* [VS Code](https://code.visualstudio.com/) + extension **PlatformIO IDE** (hoặc `pio` CLI).
+* [VS Code](https://code.visualstudio.com/) + extension **PlatformIO IDE** (hoặc `pio` / `platformio` CLI).
 * Python 3.10+ (để chạy TinyML script và Python IoT Gateway).
 
-### Bước 1: Thiết lập biến môi trường bảo mật
-Mã nguồn không lưu token cứng trong repo. Trước khi build, thiết lập các biến môi trường trong PowerShell:
+### Bước 1: Mở đúng thư mục dự án & Thiết lập biến môi trường
+Đảm bảo terminal đang đứng tại thư mục gốc dự án (`CVProject`, nơi chứa file `platformio.ini` với môi trường `esp32-s3-devkitc-1`).
+
+Mã nguồn không lưu cứng token/API key trong repo. `platformio.ini` đọc trực tiếp biến môi trường từ hệ thống lúc biên dịch (`${sysenv.*}`), nên bạn cần thiết lập trong **cùng phiên PowerShell** trước khi chạy `pio run`:
 
 ```powershell
 $env:COREIOT_TOKEN = "ACCESS_TOKEN_CUA_THIET_BI_ESP32"
@@ -63,25 +66,35 @@ $env:GATEWAY_API_TOKEN = "CHUOI_BI_MAT_DUNG_CHUNG_LAN"
 $env:GROQ_API_KEY = "API_KEY_CUA_GROQ"
 ```
 
-* `GROQ_API_KEY` là tùy chọn; nếu bỏ trống, khung chatbox sẽ báo chưa cấu hình key và modal thống kê vẫn hiển thị nhận xét nội suy cục bộ từ cảm biến.
+* `COREIOT_TOKEN`: Access Token của thiết bị ESP32 trên CoreIOT (bắt buộc nếu dùng MQTT/OTA trực tiếp).
+* `GATEWAY_API_TOKEN`: Chuỗi bí mật dùng chung giữa ESP32 và Python Gateway để xác thực lệnh `POST /api/gateway/control`.
+* `GROQ_API_KEY`: Tùy chọn; nếu bỏ trống (`""`), khung chatbox sẽ báo chưa cấu hình API key và modal thống kê vẫn hiển thị nhận xét nội suy cục bộ từ cảm biến.
+* *(Lưu ý)*: Nếu thay đổi giá trị các biến môi trường trên giữa các lần build, chạy `pio run -t clean` (hoặc build lại) để firmware nhận giá trị macro mới.
 
 ### Bước 2: Build, nạp Firmware và nạp Web UI (SPIFFS)
+Nếu lệnh `pio` chưa có trong `PATH` của Windows, bạn có thể gọi trực tiếp qua đường dẫn PlatformIO hoặc dùng giao diện PlatformIO trong VS Code (`Build` -> `Upload` -> `Upload Filesystem Image`):
 
 ```powershell
+# Nếu chưa có `pio` trong PATH, bỏ comment dòng dưới rồi thay `pio` bằng `& $pio`:
+# $pio = "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe"
+
 # 1. Build firmware kiểm tra lỗi biên dịch
 pio run
 
-# 2. Nạp firmware vào ESP32-S3 qua USB
+# 2. Đóng Serial Monitor nếu đang mở, sau đó nạp firmware vào ESP32-S3 qua USB
 pio run -t upload
 
-# 3. Nạp toàn bộ giao diện web trong thư mục data/ lên SPIFFS
+# 3. BẮT BUỘC cho lần nạp đầu hoặc khi sửa thư mục data/: nạp Web UI lên SPIFFS
 pio run -t uploadfs
 
 # 4. Mở Serial Monitor theo dõi log (baudrate 115200)
-pio device monitor
+pio device monitor -b 115200
 ```
 
-> **Lưu ý khi thử nghiệm OTA CoreIOT:** Trong `src/coreiot.cpp`, biến `CURRENT_FW_VERSION` hiện đặt là `"1.0.1"`. Khi nạp bản đầu tiên qua USB để test OTA, hãy hạ về `"1.0.0"`, nạp lên mạch, sau đó tăng lên `"1.0.1"` rồi `pio run` để lấy file `.pio/build/esp32-s3-devkitc-1/firmware.bin` upload lên mục OTA Repository của CoreIOT.
+* Nếu PlatformIO không tự nhận đúng cổng COM, thêm `--upload-port COMx` (ví dụ `pio run -t upload --upload-port COM3`).
+* Thiếu bước `uploadfs` sẽ khiến ESP32 không có file giao diện trong SPIFFS khi truy cập trình duyệt.
+
+> **Lưu ý khi thử nghiệm OTA CoreIOT:** Trong `src/coreiot.cpp`, `CURRENT_FW_TITLE` là `"YoloUNO_SmartAC"` và `CURRENT_FW_VERSION` đang là `"1.0.1"`. Khi nạp bản gốc qua USB để test OTA, hãy sửa thành `"1.0.0"` và nạp lên mạch; sau đó tăng lại `"1.0.1"`, chạy `pio run`, rồi lấy file `.pio/build/esp32-s3-devkitc-1/firmware.bin` tải lên mục OTA Updates/Repository trên CoreIOT.
 
 ---
 
@@ -96,13 +109,14 @@ pio device monitor
 2. **Xóa cấu hình Wi-Fi (Factory Reset):** Nhấn giữ nút **BOOT (`GPIO 0`)** khoảng **3 giây** đến khi LED `GPIO 48` nháy 3 lần.
 3. **Các tính năng trên Web Local:**
    * **Trang `HOME` (`index.html`):** Xem nhiệt độ/độ ẩm realtime, trạng thái TinyML (`Bình thường` / `CẢNH BÁO`), bấm vào thẻ Temperature/Humidity để xem biểu đồ lịch sử 24h (mỗi 15 phút/điểm) và AI Insights.
-   * **Trang `AC` (`ac.html`):** Bật/tắt nguồn, chỉnh nhiệt độ (`16–32°C`), đổi chế độ (`AUTO`, `COOL`, `DRY`, `HEAT`, `FAN`) và bấm thẻ tốc độ quạt để lần lượt chọn `LOW`, `MEDIUM`, `HIGH`, `TURBO`, `AUTO`, `SILENCE`.
-   * **Chatbox AI:** Nhắn tiếng Việt tự nhiên (ví dụ: *"Phòng nóng quá, chỉnh 24 độ"*, *"Trời nồm ẩm"*, *"Bật chế độ yên tĩnh"*) để trợ lý Groq trả lời và tự động phát lệnh IR.
-   * **Sleep Timer (đang chờ bổ sung):** Giao diện `SLEEP TIMER` trên `ac.html` được giữ sẵn làm placeholder; chức năng phát xung IR hẹn giờ sẽ được hoàn thiện sau khi thu thập đủ mã IR Sleep của remote Electra.
+   * **Trang `AC` (`ac.html`):** Bật/tắt nguồn, chỉnh nhiệt độ (`16–32°C`), đổi chế độ (`AUTO`, `COOL`, `DRY`, `HEAT`, `FAN`), bấm thẻ tốc độ quạt để lần lượt chọn `LOW`, `MEDIUM`, `HIGH`, `TURBO`, `AUTO`, `SILENCE`, và cài **Sleep Timer** (`0–8 giờ`, bước `0.5 giờ`).
+   * **Chatbox AI:** Nhắn tiếng Việt tự nhiên (ví dụ: *"Phòng nóng quá, chỉnh 24 độ"*, *"Trời nồm ẩm"*, *"Bật chế độ yên tĩnh"*, *"Hẹn giờ tắt sau 2 tiếng"*) để trợ lý Groq trả lời và tự động phát lệnh IR.
 
 ---
 
 ## 5. Hướng dẫn TinyML (Thu thập dữ liệu & Huấn luyện lại Model)
+
+Cài đặt các thư viện Python cần thiết (nếu chạy lại quá trình thu thập/huấn luyện): `pyserial`, `numpy`, `pandas`, `scikit-learn`, `tensorflow`.
 
 1. Nạp firmware để mạch in `DATA:<temp>,<hum>` ra cổng Serial.
 2. Chỉnh `SERIAL_PORT` và `CURRENT_LABEL` (`0` = bình thường, `1` = bất thường) trong `tinyML/collect_data.py`, sau đó chạy:
