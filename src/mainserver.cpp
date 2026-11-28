@@ -1,4 +1,6 @@
-#include "../include/mainserver.h"
+#include "mainserver.h"
+#include <cmath>
+#include <cstdlib>
 
 
 bool isAPMode = true;
@@ -8,19 +10,66 @@ Preferences preferences; // Đối tượng truy xuất Flash
 #ifndef GROQ_API_KEY
 #define GROQ_API_KEY ""
 #endif
+#ifndef GATEWAY_API_TOKEN
+#define GATEWAY_API_TOKEN ""
+#endif
 
 namespace
 {
 const char kGroqApiKey[] = GROQ_API_KEY;
+const char kGatewayApiToken[] = GATEWAY_API_TOKEN;
+
+bool normalizeACCommand(const String &action, const String &value, ACCommand &command) {
+  String normalizedAction = action;
+  String normalizedValue = value;
+  normalizedAction.trim();
+  normalizedValue.trim();
+  normalizedAction.toLowerCase();
+  normalizedValue.toLowerCase();
+
+  if (normalizedAction == "power") {
+    if (normalizedValue == "1" || normalizedValue == "true") normalizedValue = "on";
+    else if (normalizedValue == "0" || normalizedValue == "false") normalizedValue = "off";
+    if (normalizedValue != "on" && normalizedValue != "off") return false;
+  } else if (normalizedAction == "temp") {
+    const int temperature = normalizedValue.toInt();
+    if (temperature < 16 || temperature > 30 || String(temperature) != normalizedValue) return false;
+  } else if (normalizedAction == "mode") {
+    if (normalizedValue != "cool" && normalizedValue != "dry" &&
+        normalizedValue != "auto" && normalizedValue != "heat") return false;
+  } else if (normalizedAction == "fan") {
+    if (normalizedValue == "off") {
+      normalizedAction = "power";
+      normalizedValue = "off";
+    } else if (normalizedValue != "low" && normalizedValue != "min" &&
+               normalizedValue != "med" && normalizedValue != "medium" &&
+               normalizedValue != "high" && normalizedValue != "max" &&
+               normalizedValue != "auto") {
+      return false;
+    }
+  } else if (normalizedAction == "timer") {
+    char *end = NULL;
+    const float hours = strtof(normalizedValue.c_str(), &end);
+    if (end == normalizedValue.c_str() || *end != '\0' ||
+        !std::isfinite(hours) || hours < 0.0f || hours > 8.0f) return false;
+  } else {
+    return false;
+  }
+
+  if (normalizedAction.length() >= sizeof(command.action) ||
+      normalizedValue.length() >= sizeof(command.value)) return false;
+
+  strlcpy(command.action, normalizedAction.c_str(), sizeof(command.action));
+  strlcpy(command.value, normalizedValue.c_str(), sizeof(command.value));
+  return true;
+}
 }
 
 unsigned long connect_start_ms = 0;
 bool connecting = false;
 
 // THÊM 3 BIẾN NÀY DÙNG ĐỂ GIAO TIẾP TASK
-volatile bool hasNewCommand = false;
-String webAction = "";
-String webValue = "";
+QueueHandle_t acCommandQueue = NULL;
 
 const uint16_t kIrLedPin = 4; 
 IRac ac(kIrLedPin);
@@ -111,22 +160,38 @@ void analyze24hData() {
 // ==========================================
 // HÀM CHUYỂN ĐỔI LỆNH THÀNH XUNG HỒNG NGOẠI CASPER
 // ==========================================
+bool queueACCommand(const String &action, const String &value) {
+    if (acCommandQueue == NULL) {
+        return false;
+    }
+
+    ACCommand command = {};
+    if (!normalizeACCommand(action, value, command)) return false;
+    return xQueueSend(acCommandQueue, &command, 0) == pdTRUE;
+}
+
 void executeACCommand(String action, String val) {
     action.toLowerCase();
     val.toLowerCase();
+    action.trim();
+    val.trim();
+    bool validCommand = true;
     
     // 1. NGUỒN (POWER)
     if (action == "power") {
-        ac.next.power = (val == "on");
+        if (val != "on" && val != "off" && val != "1" && val != "0" &&
+            val != "true" && val != "false") return;
+        glob_ac_state = (val == "on" || val == "1" || val == "true");
+        ac.next.power = glob_ac_state;
         Serial.printf("[IR Casper] POWER: %s\n", ac.next.power ? "ON" : "OFF");
     } 
     // 2. NHIỆT ĐỘ (TEMP)
     else if (action == "temp") {
         int t = val.toInt();
-        if (t >= 16 && t <= 30) {
-            ac.next.degrees = t;
-            Serial.printf("[IR Casper] TEMP: %d°C\n", t);
-        }
+        if (t < 16 || t > 30) return;
+        glob_ac_temp = t;
+        ac.next.degrees = t;
+        Serial.printf("[IR Casper] TEMP: %d°C\n", t);
     } 
     // 3. CHẾ ĐỘ (MODE)
     else if (action == "mode") {
@@ -134,6 +199,7 @@ void executeACCommand(String action, String val) {
         else if (val == "dry") ac.next.mode = stdAc::opmode_t::kDry;
         else if (val == "auto") ac.next.mode = stdAc::opmode_t::kAuto;
         else if (val == "heat") ac.next.mode = stdAc::opmode_t::kHeat;
+        else validCommand = false;
         Serial.printf("[IR Casper] MODE: %s\n", val.c_str());
     } 
     // 4. TỐC ĐỘ QUẠT (FAN)
@@ -142,19 +208,30 @@ void executeACCommand(String action, String val) {
         else if (val == "med" || val == "medium") ac.next.fanspeed = stdAc::fanspeed_t::kMedium;
         else if (val == "high" || val == "max") ac.next.fanspeed = stdAc::fanspeed_t::kMax;
         else if (val == "auto") ac.next.fanspeed = stdAc::fanspeed_t::kAuto;
+        else validCommand = false;
         Serial.printf("[IR Casper] FAN: %s\n", val.c_str());
     } 
     // 5. HẸN GIỜ TẮT (TIMER)
     else if (action == "timer") {
         float hours = val.toFloat();
-        if (hours > 0) {
+        if (hours > 0 && hours <= 8) {
             ac.next.sleep = (int16_t)(hours * 60); // Đổi giờ sang phút
             Serial.printf("[IR Casper] TIMER: %.1f gio (%d phut)\n", hours, ac.next.sleep);
-        } else {
-            ac.next.sleep = -1; // -1 là tắt hẹn giờ
+        } else if (hours == 0) {
+            ac.next.sleep = -1;
             Serial.println("[IR Casper] TIMER: OFF");
+        } else {
+            validCommand = false;
         }
+    } else {
+        validCommand = false;
     }
+
+    if (!validCommand) {
+        Serial.printf("[AC] Lenh khong hop le: %s=%s\n", action.c_str(), val.c_str());
+        return;
+    }
+
     Serial.println("[IR DEBUG] Đang kích hoạt chân GPIO 4 bắn xung IR...");
     
     ac.sendAc(); // Hàm phát hồng ngoại
@@ -254,8 +331,10 @@ void processAIChat(String text, String msgId) {
           String val = intentDoc["val"].as<String>();
           String reply = intentDoc["reply"].as<String>();
 
-          // Gọi hàm bắn hồng ngoại từ AI
-          executeACCommand(action, val);
+          if (!queueACCommand(action, val)) {
+            reply = "Mạch đang bận hoặc lệnh điều khiển không hợp lệ. Vui lòng thử lại.";
+            action = "";
+          }
 
           // Bắn lệnh ngược lên Web
           JsonDocument wsDoc;
@@ -345,10 +424,13 @@ void handleWebSocketMessage(AsyncWebSocketClient *client, void *arg, uint8_t *da
             serializeJson(errDoc, errPayload);
             client->text(errPayload);
         }
-      } else {
-        webAction = act;
-        webValue = doc["val"].as<String>();
-        hasNewCommand = true;
+      } else if (!queueACCommand(act, doc["val"].as<String>())) {
+        JsonDocument errorDoc;
+        errorDoc["type"] = "command_error";
+        errorDoc["reply"] = "Lệnh không hợp lệ hoặc hàng đợi điều khiển đang đầy.";
+        String errorPayload;
+        serializeJson(errorDoc, errorPayload);
+        client->text(errorPayload);
       }
     }
   }
@@ -370,11 +452,13 @@ void onEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType 
 void startAP()
 {
   WiFi.mode(WIFI_AP);
-  if (!WiFi.softAP("AKIRA", "21122006")) {
+  const char *apPassword = "21122006";
+  if (!WiFi.softAP("AKIRA", apPassword)) {
       Serial.println("Loi: Khong the phat AP"); 
   }
   Serial.print("Dang phat Wi-Fi AP. IP: ");
   Serial.println(WiFi.softAPIP());
+  Serial.printf("Mat khau AP mac dinh: %s\n", apPassword);
   isAPMode = true;
   connecting = false;
   isWifiConnected = false;
@@ -418,6 +502,77 @@ void setupServer()
     }
   });
 
+  // 1. API cung cấp dữ liệu cảm biến & trạng thái TinyML cho Python Gateway
+  server.on("/api/gateway/telemetry", HTTP_GET, [](AsyncWebServerRequest *request) {
+    const SensorSnapshot sensor = getSensorSnapshot();
+    JsonDocument doc;
+
+    doc["device_id"] = "YoloUNO_ESP32S3";
+    doc["ready"] = sensor.ready;
+    if (sensor.ready) {
+      doc["temperature"] = sensor.temperature;
+      doc["humidity"] = sensor.humidity;
+    }
+    doc["anomaly_score"] = glob_anomaly_score;
+    doc["is_anomaly"] = glob_is_anomaly;
+    doc["ac_state"] = glob_ac_state;
+    doc["ac_temp"] = glob_ac_temp;
+    doc["auto_tinyml"] = glob_auto_tinyml;
+    doc["rssi"] = WiFi.RSSI();
+    doc["uptime_s"] = millis() / 1000;
+    doc["node_online"] = WiFi.status() == WL_CONNECTED &&
+                         (!sensor.ready || millis() - sensor.updatedAtMs <= SENSOR_STALE_TIMEOUT_MS);
+
+    String jsonResponse;
+    serializeJson(doc, jsonResponse);
+    request->send(200, "application/json", jsonResponse);
+  });
+
+  server.on("/api/gateway/control", HTTP_POST, [](AsyncWebServerRequest *request) {
+    if (kGatewayApiToken[0] == '\0' || !request->hasHeader("X-Gateway-Token") ||
+        request->getHeader("X-Gateway-Token")->value() != kGatewayApiToken) {
+      request->send(401, "application/json", "{\"status\":\"error\",\"message\":\"Unauthorized\"}");
+      return;
+    }
+
+    const bool hasPower = request->hasParam("power");
+    const bool hasTemp = request->hasParam("temp");
+    const bool hasAuto = request->hasParam("auto_tinyml");
+    const uint8_t parameterCount = static_cast<uint8_t>(hasPower) +
+                                   static_cast<uint8_t>(hasTemp) +
+                                   static_cast<uint8_t>(hasAuto);
+    if (parameterCount != 1) {
+      request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Missing or invalid control parameters\"}");
+      return;
+    }
+
+    if (hasAuto) {
+      String value = request->getParam("auto_tinyml")->value();
+      value.trim();
+      value.toLowerCase();
+      if (value != "true" && value != "false" && value != "1" && value != "0") {
+        request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid auto_tinyml value\"}");
+        return;
+      }
+      glob_auto_tinyml = value == "true" || value == "1";
+      request->send(202, "application/json", "{\"status\":\"accepted\"}");
+      return;
+    }
+
+    const String action = hasPower ? "power" : "temp";
+    const String value = request->getParam(hasPower ? "power" : "temp")->value();
+    ACCommand normalizedCommand = {};
+    if (!normalizeACCommand(action, value, normalizedCommand)) {
+      request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid control value\"}");
+      return;
+    }
+    if (!queueACCommand(action, value)) {
+      request->send(503, "application/json", "{\"status\":\"error\",\"message\":\"Control queue is full\"}");
+      return;
+    }
+    request->send(202, "application/json", "{\"status\":\"accepted\"}");
+  });
+
   // Khi truy cập IP gốc ("/"), nó sẽ tự động mở "index.html"
   server.serveStatic("/", SPIFFS, "/").setDefaultFile("index.html");
 
@@ -435,6 +590,13 @@ void setupServer()
 // ========== Main Task (Chạy bởi FreeRTOS) ==========
 void main_server_task(void *pvParameters)
 {
+  acCommandQueue = xQueueCreate(8, sizeof(ACCommand));
+  if (acCommandQueue == NULL) {
+    Serial.println("[AC] Khong the tao hang doi dieu khien.");
+    vTaskDelete(NULL);
+    return;
+  }
+
   unsigned long lastHistorySampleMs = 0;
   bool hasHistorySample = false;
 
@@ -478,19 +640,11 @@ void main_server_task(void *pvParameters)
     }
 
     // ==============================================================
-    // XỬ LÝ LỆNH ĐIỀU KHIỂN TỪ WEB (AN TOÀN TRÊN MAIN TASK)
+    // Chỉ task này phát IR; WebSocket, MQTT và HTTP đều gửi lệnh qua queue.
     // ==============================================================
-    if (hasNewCommand) 
-    {
-      hasNewCommand = false; // Tắt cờ đi để không xử lý trùng
-      
-      Serial.println("\n===========================");
-      Serial.println(">>> CO LENH TU WEB <<<");
-      Serial.print("Hanh đong (Action): "); Serial.println(webAction);
-      Serial.print("Gia tri (Value)   : "); Serial.println(webValue);
-      Serial.println("===========================\n");
-
-      executeACCommand(webAction, webValue);
+    ACCommand command;
+    while (xQueueReceive(acCommandQueue, &command, 0) == pdTRUE) {
+      executeACCommand(String(command.action), String(command.value));
     }
     
     // ==============================================================

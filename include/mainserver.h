@@ -13,6 +13,8 @@
 #include <IRutils.h>
 
 #include "global.h"
+#include "tinyml.h"
+#include "coreiot.h"
 
 #define LED1_PIN 48
 #define LED2_PIN 41
@@ -20,18 +22,22 @@
 
 #define MAX_HISTORY 96
 
-extern IRac ac;
-
 extern AsyncWebServer server;
 extern AsyncWebSocket ws;
 
 extern IRac ac;
 
 extern bool isAPMode;
+extern QueueHandle_t acCommandQueue;
 
 struct AiMessage {
   char text[192];
   char msgId[64];
+};
+
+struct ACCommand {
+  char action[8];
+  char value[16];
 };
 
 struct SensorDataPoint {
@@ -41,6 +47,7 @@ struct SensorDataPoint {
 
 extern QueueHandle_t aiQueue;
 
+bool queueACCommand(const String &action, const String &value);
 void startAP();
 void setupServer();
 void connectToWiFi();
