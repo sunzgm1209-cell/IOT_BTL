@@ -18,6 +18,12 @@ void ai_processing_task(void *pvParameters)
     }
 
     Serial.println("[AI TASK] Nhan tin nhan chat tu queue.");
+    if (String(message.msgId) == "analysis_24h")
+    {
+      analyze24hData(String(message.text));
+      continue;
+    }
+
     if (WiFi.status() != WL_CONNECTED)
     {
       JsonDocument error;
