@@ -5,6 +5,9 @@ let gateway = `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${windo
 let websocket;
 let chart24h = null;
 let selectedChartMetric = 'temp';
+let latestTemp = null;
+let latestHum = null;
+let isAcOn = false;
 
 function createHistoryLabels(count) {
     return Array.from({ length: count }, (_, index) => {
@@ -147,13 +150,23 @@ function initWebSocket() {
             const humidity = Number(data.hum);
 
             if (tempElement && Number.isFinite(temperature)) {
+                latestTemp = temperature;
                 tempElement.innerText = temperature.toFixed(1) + ' °C';
             }
             if (humElement && Number.isFinite(humidity)) {
+                latestHum = humidity;
                 humElement.innerText = humidity.toFixed(1) + ' %';
             }
         } else if (data.type === 'history_24h') {
             updateHistoryChart(data);
+        } else if (data.type === 'ac_status') {
+            applyACStatus(data);
+        } else if (data.type === 'analysis_24h') {
+            const modalAiText = document.getElementById('modal-ai-text');
+            if (modalAiText && typeof data.reply === 'string' && data.reply.trim() &&
+                (!data.metric || data.metric === selectedChartMetric)) {
+                modalAiText.innerText = data.reply;
+            }
         } else if (data.type === 'tinyml_status') {
             const status = document.getElementById('tinyml-status');
             const score = document.getElementById('tinyml-score');
@@ -187,6 +200,8 @@ function initWebSocket() {
                 if (targetTemp) targetTemp.innerHTML = data.val + "&deg;";
                 currentTargetTemp = parseInt(data.val, 10);
             }
+        } else if (data.type === 'command_error') {
+            if (typeof data.reply === 'string') appendMessage(data.reply, 'bot-msg');
         }
     };
 }
@@ -229,7 +244,6 @@ document.addEventListener("DOMContentLoaded", function() {
     const powerBtn = document.getElementById('power-btn');
     const powerText = document.getElementById('power-text');
     const powerIcon = document.getElementById('power-icon');
-    let isAcOn = false;
 
     if(powerBtn) {
         powerBtn.addEventListener('click', () => {
@@ -261,12 +275,78 @@ document.addEventListener("DOMContentLoaded", function() {
     }
 });
 
+function updateFanCardUI(fanIndex, animate = true) {
+    currentFanState = fanIndex;
+    const fanIcon = document.getElementById('fan-blade-icon');
+    const statusText = document.getElementById('fan-status-text');
+    if (fanIcon) fanIcon.className.baseVal = fanClasses[currentFanState];
+    if (statusText) {
+        const labelChanged = statusText.innerText !== fanStates[currentFanState];
+        statusText.innerText = fanStates[currentFanState];
+        if (animate && labelChanged) {
+            statusText.classList.remove('text-ticker-animate');
+            void statusText.offsetWidth;
+            statusText.classList.add('text-ticker-animate');
+        }
+    }
+}
+
+function applyACStatus(data) {
+    const powerBtn = document.getElementById('power-btn');
+    const powerText = document.getElementById('power-text');
+    const powerIcon = document.getElementById('power-icon');
+    if (typeof data.power === 'boolean') {
+        isAcOn = data.power;
+        if (powerBtn && powerText && powerIcon) {
+            powerBtn.classList.toggle('card-cyan', isAcOn);
+            powerBtn.classList.toggle('card-black', !isAcOn);
+            powerText.innerText = isAcOn ? 'SYSTEM ON' : 'SYSTEM OFF';
+            powerText.style.color = isAcOn ? '#0c5140' : '#ffffff';
+            powerIcon.style.stroke = isAcOn ? '#0c5140' : '#ffffff';
+        }
+    }
+
+    const targetTemp = document.getElementById('target-temp');
+    const tempVal = Number(data.temp);
+    if (Number.isFinite(tempVal) && tempVal >= 16 && tempVal <= 32) {
+        currentTargetTemp = Math.round(tempVal);
+        if (targetTemp) targetTemp.innerHTML = `${currentTargetTemp}&deg;`;
+    }
+
+    if (typeof data.mode === 'string') {
+        const modeLower = data.mode.toLowerCase();
+        const modeButtons = document.querySelectorAll('.mode-container .mode-btn');
+        modeButtons.forEach((btn) => {
+            const onClickAttr = btn.getAttribute('onclick') || '';
+            btn.classList.toggle('active', onClickAttr.includes(`'${modeLower}'`));
+        });
+    }
+
+    const turboOn = Boolean(data.turbo);
+    const silenceOn = Boolean(data.silence);
+    if (turboOn) {
+        updateFanCardUI(3, false);
+    } else if (silenceOn) {
+        updateFanCardUI(5, false);
+    } else if (data.fan !== undefined) {
+        const fanStr = String(data.fan).toLowerCase();
+        const fanIndex = fanCommands.indexOf(fanStr);
+        if (fanIndex >= 0) updateFanCardUI(fanIndex, false);
+    }
+
+    const timerHalfHours = Number(data.timer_half_hours);
+    if (Number.isInteger(timerHalfHours) && timerHalfHours >= 0 && timerHalfHours <= 16) {
+        currentTimer = timerHalfHours / 2;
+        renderTimerValue();
+    }
+}
+
 // ==========================================
 // 3. CÁC HÀM GỌI TỪ SỰ KIỆN ONCLICK (HTML)
 // ==========================================
 
 // --- C. Logic Điều chỉnh nhiệt độ mục tiêu (Target Temp) ---
-let currentTargetTemp = 25; 
+let currentTargetTemp = 25;
 
 window.changeTemp = function(delta) {
     const targetTempEl = document.getElementById('target-temp');
@@ -274,8 +354,8 @@ window.changeTemp = function(delta) {
 
     let newTemp = currentTargetTemp + delta;
     
-    // Giới hạn nhiệt độ từ 16 đến 30 độ C
-    if (newTemp >= 16 && newTemp <= 30) {
+    // Điều hòa hỗ trợ nhiệt độ từ 16 đến 32 độ C.
+    if (newTemp >= 16 && newTemp <= 32) {
         currentTargetTemp = newTemp;
         targetTempEl.innerHTML = currentTargetTemp + "&deg;";
         
@@ -284,9 +364,9 @@ window.changeTemp = function(delta) {
     }
 }
 
-// --- D. Logic Chọn Chế độ hoạt động (Mode) ---
+// --- E. Logic Tốc độ quạt & Chế độ Turbo/Silence ---
 window.setMode = function(event, mode) {
-    const buttons = document.querySelectorAll('.mode-btn');
+    const buttons = document.querySelectorAll('.mode-container .mode-btn');
     buttons.forEach(btn => btn.classList.remove('active'));
     
     const clickedBtn = event.currentTarget;
@@ -296,53 +376,43 @@ window.setMode = function(event, mode) {
     sendCommand('mode', mode);
 }
 
-// --- E. Logic Tốc độ quạt (Interactive Fan Card) ---
-let currentFanState = 1; // 0: OFF, 1: LOW, 2: MED, 3: HIGH
-const fanStates = ['OFF', 'LOW', 'MED', 'HIGH'];
-const fanClasses = ['spin-off', 'spin-low', 'spin-med', 'spin-high'];
+let currentFanState = 1;
+const fanStates = ['LOW', 'MEDIUM', 'HIGH', 'TURBO', 'AUTO', 'SILENCE'];
+const fanCommands = ['1', '2', '3', 'turbo', 'auto', 'silence'];
+const fanClasses = ['spin-low', 'spin-med', 'spin-high', 'spin-high', 'spin-high', 'spin-low'];
 
 window.toggleFanSpeed = function() {
-    currentFanState = (currentFanState + 1) % 4;
-    
-    const newText = fanStates[currentFanState];
-    const newClass = fanClasses[currentFanState];
+    const nextState = (currentFanState + 1) % fanStates.length;
+    updateFanCardUI(nextState);
 
-    // Cập nhật tốc độ xoay của SVG
-    const fanIcon = document.getElementById('fan-blade-icon');
-    fanIcon.className.baseVal = newClass; 
+    const fanCmd = fanCommands[currentFanState];
 
-    // Cập nhật chữ và ép chạy lại hiệu ứng Ticker
-    const statusText = document.getElementById('fan-status-text');
-    statusText.innerText = newText;
-    
-    statusText.classList.remove('text-ticker-animate');
-    void statusText.offsetWidth; 
-    statusText.classList.add('text-ticker-animate');
-
-    console.log("Mô phỏng: Đổi Tốc độ quạt thành " + newText);
-    sendCommand('fan', newText.toLowerCase());
+    console.log("Mô phỏng: Đổi Tốc độ quạt thành " + fanStates[currentFanState]);
+    sendCommand('fan', fanCmd);
 }
 
 // --- F. Logic Hẹn giờ (Sleep Timer) ---
 let currentTimer = 0; // 0 nghĩa là OFF, tăng giảm mỗi bước 0.5 giờ (30 phút)
 
-window.changeTimer = function(delta) {
+function renderTimerValue() {
     const timerEl = document.getElementById('timer-val');
     if (!timerEl) return;
+    if (currentTimer === 0) {
+        timerEl.innerText = 'OFF';
+    } else {
+        const displayValue = Number.isInteger(currentTimer)
+            ? String(currentTimer)
+            : currentTimer.toFixed(1);
+        timerEl.innerHTML = displayValue + "<span class='timer-unit'>H</span>";
+    }
+}
 
-    let newTimer = currentTimer + delta;
-    
-    // Giới hạn hẹn giờ: Nhỏ nhất là 0 (OFF), lớn nhất là 8 tiếng
+window.changeTimer = function(delta) {
+    const newTimer = Math.round((currentTimer + delta) * 2) / 2;
     if (newTimer >= 0 && newTimer <= 8) {
         currentTimer = newTimer;
-        
-        if (currentTimer === 0) {
-            timerEl.innerText = "OFF";
-        } else {
-            timerEl.innerHTML = currentTimer + "<span class='timer-unit'>H</span>";
-        }
-        
-        console.log("Mô phỏng: Cài hẹn giờ tắt máy lạnh sau " + currentTimer + " giờ");
+        renderTimerValue();
+        console.log("Cài sleep timer sau " + currentTimer + " giờ");
         sendCommand('timer', currentTimer);
     }
 }
@@ -350,6 +420,32 @@ window.changeTimer = function(delta) {
 // ==========================================
 // CHART
 // ==========================================
+function buildLocalInsightText(type) {
+    if (type === 'temp') {
+        if (!Number.isFinite(latestTemp)) {
+            return 'Đang chờ dữ liệu nhiệt độ từ cảm biến DHT20...';
+        }
+        if (latestTemp >= 30) {
+            return `Nhiệt độ phòng hiện tại là ${latestTemp.toFixed(1)}°C (khá nóng). Khuyến nghị bật điều hòa chế độ COOL 25-26°C để ổn định nhiệt độ.`;
+        }
+        if (latestTemp <= 22) {
+            return `Nhiệt độ phòng hiện tại là ${latestTemp.toFixed(1)}°C (mát/lạnh). Bạn có thể tăng nhiệt độ cài đặt hoặc chuyển sang chế độ AUTO để tiết kiệm điện.`;
+        }
+        return `Nhiệt độ phòng hiện tại là ${latestTemp.toFixed(1)}°C, đang ở mức dễ chịu và ổn định.`;
+    }
+
+    if (!Number.isFinite(latestHum)) {
+        return 'Đang chờ dữ liệu độ ẩm từ cảm biến DHT20...';
+    }
+    if (latestHum > 75) {
+        return `Độ ẩm phòng đang ở mức ${latestHum.toFixed(1)}% (cao). Gợi ý bật chế độ DRY (hút ẩm) để hạn chế ẩm mốc và bảo vệ hô hấp.`;
+    }
+    if (latestHum < 40) {
+        return `Độ ẩm phòng đang ở mức ${latestHum.toFixed(1)}% (khô). Nên giữ nhiệt độ điều hòa ở mức vừa phải (26-27°C) để tránh khô da.`;
+    }
+    return `Độ ẩm phòng đang ở mức ${latestHum.toFixed(1)}%, nằm trong khoảng thoải mái (40-70%).`;
+}
+
 window.openModal = function(event, type) {
     event.preventDefault(); 
     
@@ -359,12 +455,14 @@ window.openModal = function(event, type) {
     if (type === 'temp') {
         modalTitle.innerText = "Temperature Stats";
         selectedChartMetric = 'temp';
-        modalAiText.innerText = "Nhiệt độ hiện tại (25°C) rất lý tưởng. Xu hướng hôm nay ổn định. Mức nhiệt này giúp tiết kiệm 15% điện năng so với mức 22°C hôm qua.";
-        
     } else if (type === 'hum') {
         modalTitle.innerText = "Humidity Stats";
         selectedChartMetric = 'hum';
-        modalAiText.innerText = "Độ ẩm phòng đang ở mức 65%, hơi cao so với mức tiêu chuẩn (40-60%). AI gợi ý bạn nên bật chế độ 'DRY' (Hút ẩm) trên máy lạnh khoảng 30 phút để tránh ẩm mốc và bảo vệ sức khỏe hô hấp.";
+    }
+
+    modalAiText.innerText = buildLocalInsightText(type);
+    if (websocket && websocket.readyState === WebSocket.OPEN) {
+        sendCommand('analyze_24h', selectedChartMetric);
     }
     
     document.getElementById('chart-modal').classList.add('active');

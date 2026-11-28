@@ -74,9 +74,18 @@
                 <div class="work-card card-white mode-card">
                     <span class="brand">OPERATION MODE</span>
     
-                    <!-- Flexbox dàn đều 4 nút chế độ -->
+                    <!-- Flexbox dàn đều 5 nút chế độ -->
                     <div class="mode-container">
-    
+
+                        <!-- Nút AUTO -->
+                        <button class="mode-btn" onclick="setMode(event, 'auto')">
+                            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                                <circle cx="12" cy="12" r="4"></circle>
+                            </svg>
+                            <span>AUTO</span>
+                        </button>
+
                         <!-- Nút COOL (Bông tuyết 6 cánh) -->
                         <button class="mode-btn active" onclick="setMode(event, 'cool')">
                             <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -98,6 +107,14 @@
                             <span>DRY</span>
                         </button>
 
+                        <!-- Nút HEAT -->
+                        <button class="mode-btn" onclick="setMode(event, 'heat')">
+                            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 22a7 7 0 0 1-7-7c0-3 1.7-5.2 4-7.8-.1 2.5.8 3.8 2 4.8C11 8.2 13.3 5.4 15 2c-.1 4.1 1.4 6.1 3 8.2 1.2 1.5 1.9 2.9 1.9 4.8a7 7 0 0 1-7.9 7z"></path>
+                            </svg>
+                            <span>HEAT</span>
+                        </button>
+
                         <!-- Nút FAN (3 cánh quạt vòng lặp) -->
                         <button class="mode-btn" onclick="setMode(event, 'fan')">
                             <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -114,15 +131,6 @@
                             <span>FAN</span>
                         </button>
 
-                        <!-- Nút AUTO (Lục giác có vòng tròn giữa) -->
-                        <button class="mode-btn" onclick="setMode(event, 'auto')">
-                            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-                                <circle cx="12" cy="12" r="4"></circle>
-                            </svg>
-                            <span>AUTO</span>
-                        </button>
-                        
                     </div>
                 </div>
 
