@@ -1,103 +1,162 @@
-# CVProject
+# CVProject – Hệ thống Giám sát Vi khí hậu & Điều khiển Điều hòa Thông minh (ESP32-S3 / CoreIOT)
 
-ESP32-S3 smart-room monitor and air-conditioner controller. The ESP32 reads a
-DHT20 sensor, runs TinyML anomaly detection locally, serves a web dashboard,
-and communicates with CoreIoT over MQTT.
+Hệ thống IoT sử dụng **ESP32-S3 (YoloUNO)** kết hợp cảm biến **DHT20**, **TinyML** chạy trực tiếp tại biên, **Web Dashboard cục bộ**, **Trợ lý ảo LLM (Groq)**, **Python IoT Gateway** và nền tảng **CoreIOT** để giám sát nhiệt độ/độ ẩm và điều khiển điều hòa qua hồng ngoại (**IR Electra AC**).
 
-## Data flow
+---
+
+## 1. Kiến trúc & Luồng dữ liệu
 
 ```text
-DHT20 -> ESP32 sensor task -> TinyML -> local dashboard / CoreIoT
-                                   |
-                                   +-> HTTP telemetry -> optional Python gateway -> CoreIoT
-CoreIoT RPC / dashboard / gateway -> ESP32 command queue -> IR transmitter -> AC
+DHT20 (I2C) -> sensor_task -> SensorSnapshot
+                                 ├── tiny_ml_task (TFLite Micro) -> Cảnh báo WebSocket / Tự động bật AC (AUTO)
+                                 ├── main_server_task (Web / WebSocket / Lưu lịch sử 24h)
+                                 ├── coreiot_task (MQTT trực tiếp -> CoreIOT + OTA HTTPS)
+                                 └── HTTP /api/gateway/telemetry -> Python Gateway -> CoreIOT (v1/gateway/*)
+
+CoreIOT RPC / Python Gateway / Web UI / AI Chatbox -> acCommandQueue -> main_server_task -> IR LED (GPIO 4) -> Điều hòa
 ```
 
-The Python gateway is an optional edge bridge, not a replacement for the
-firmware. It polls the ESP32 on the LAN, calculates a five-sample moving
-average, logs readings to CSV, counts anomaly transitions, and publishes the
-same standard sensor/AC telemetry keys plus `gw_*` aggregate fields. It can
-also forward the AC state/temperature RPCs and `getStateAUTO`/`setStateAUTO`
-to the ESP32. All AC commands share one firmware queue, and only the server
-task sends IR. Automatic AC actions are off by default; enable them through
-`setStateAUTO(true)` after validating the model and threshold.
+* Tất cả lệnh điều khiển điều hòa đều đi qua một hàng đợi `acCommandQueue` và chỉ duy nhất `main_server_task` phát xung hồng ngoại để tránh xung đột phần cứng.
+* Sau khi phát lệnh IR, ESP32 tự động đồng bộ trạng thái (`ac_status`) lên Web UI qua WebSocket và cập nhật telemetry lên CoreIOT.
+* Chế độ tự động điều khiển theo TinyML (`auto_tinyml`) mặc định **TẮT** khi khởi động; có thể bật/tắt qua RPC `setStateAUTO`.
 
-Use a **separate CoreIoT device/access token for the gateway**. The ESP32 keeps
-its own device token for direct telemetry and firmware OTA; running two MQTT
-clients with the same device token can cause competing device sessions. Add
-both devices to the dashboard if you want to compare raw ESP32 telemetry with
-gateway aggregates.
+---
 
-## Firmware
+## 2. Cấu trúc thư mục chính
 
-- `src/main.cpp`: hardware initialization and FreeRTOS task startup.
-- `src/sensor_task.cpp`: DHT20 acquisition.
-- `src/tinyml.cpp`: on-device TensorFlow Lite Micro inference and anomaly reporting.
-- `src/ai_task.cpp`: queued web chat processing.
-- `src/internet_task.cpp`: internet-ready event handling.
-- `src/mainserver.cpp`: web server, WebSocket, Wi-Fi, history and IR control.
-- `src/coreiot.cpp`: CoreIoT MQTT telemetry, RPC and firmware OTA.
-- `src/global.cpp`: synchronized sensor snapshots shared between tasks.
-- `gateway/iot_gateway.py`: optional LAN-to-CoreIoT edge gateway.
-- `tinyML/TFL_For_MCU.py`: host-side model training and TFLite export; training
-  does not run on the ESP32.
+| Thành phần | Mô tả |
+|---|---|
+| `src/main.cpp` | Khởi tạo Serial, I2C (`GPIO 11, 12`), Queue/Semaphore và các FreeRTOS task |
+| `src/sensor_task.cpp` | Đọc cảm biến DHT20 qua I2C (địa chỉ `0x38`, chu kỳ 3 giây) |
+| `src/tinyml.cpp` | Suy luận TinyML (TensorFlow Lite Micro) phát hiện bất thường vi khí hậu (`ANOMALY_THRESHOLD = 0.70`) |
+| `src/mainserver.cpp` | AsyncWebServer, WebSocket `/ws`, Wi-Fi AP/STA (`Preferences`), lưu lịch sử 24h, API Gateway & phát IR Electra |
+| `src/ai_task.cpp` | Hàng đợi xử lý chat tiếng Việt và phân tích dữ liệu 24h qua Groq API |
+| `src/coreiot.cpp` | Kết nối MQTT CoreIOT (`app.coreiot.io:1883`), nhận RPC, gửi telemetry và cập nhật Firmware OTA |
+| `src/global.cpp` | Lưu trữ và đồng bộ `SensorSnapshot` an toàn giữa các task |
+| `data/` | Giao diện Web cục bộ (`index.html`, `ac.html`, `script.js`, `style.css`, `chart.umd.min.js`) nạp vào SPIFFS |
+| `tinyML/` | Script thu thập dữ liệu (`collect_data.py`), dataset (`sensor_data_merged.csv`), huấn luyện & export model (`TFL_For_MCU.py`) |
+| `gateway/` | Python IoT Gateway (`iot_gateway.py`), thư viện (`requirements.txt`), log CSV và unit test (`test_iot_gateway.py`) |
 
-Build the firmware with `pio run`. Configure secrets in the environment before
-building; they are not stored in the repository:
+### Sơ đồ chân phần cứng (ESP32-S3 / YoloUNO)
+
+| Ngoại vi | Chân GPIO | Ghi chú |
+|---|---|---|
+| Cảm biến DHT20 (I2C) | `GPIO 11` (SDA), `GPIO 12` (SCL) | Địa chỉ I2C `0x38` |
+| LED phát hồng ngoại (IR) | `GPIO 4` | Giao thức `IRElectraAc` (13 byte raw state) |
+| Nút nhấn `BOOT` | `GPIO 0` | Nhấn giữ **3 giây** để Factory Reset Wi-Fi |
+| LED trạng thái (`LED1_PIN`) | `GPIO 48` | Nháy báo khi reset cấu hình Wi-Fi |
+
+---
+
+## 3. Hướng dẫn Build & Nạp Firmware (PlatformIO)
+
+### Yêu cầu
+* [VS Code](https://code.visualstudio.com/) + extension **PlatformIO IDE** (hoặc `pio` CLI).
+* Python 3.10+ (để chạy TinyML script và Python IoT Gateway).
+
+### Bước 1: Thiết lập biến môi trường bảo mật
+Mã nguồn không lưu token cứng trong repo. Trước khi build, thiết lập các biến môi trường trong PowerShell:
 
 ```powershell
-$env:COREIOT_TOKEN = "ESP32-device-access-token"
-$env:GATEWAY_API_TOKEN = "random-local-shared-secret"
-$env:GROQ_API_KEY = "your-Groq-key"
-pio run
+$env:COREIOT_TOKEN = "ACCESS_TOKEN_CUA_THIET_BI_ESP32"
+$env:GATEWAY_API_TOKEN = "CHUOI_BI_MAT_DUNG_CHUNG_LAN"
+$env:GROQ_API_KEY = "API_KEY_CUA_GROQ"
 ```
 
-`GROQ_API_KEY` is optional; chat reports that it is unavailable when unset.
-The model expects two `float32` inputs in this order: temperature in °C, then
-humidity in percent. It returns one anomaly probability. The current alert
-threshold is configured in `src/tinyml.cpp`; validate it against new,
-independently collected sensor data before relying on alerts.
+* `GROQ_API_KEY` là tùy chọn; nếu bỏ trống, khung chatbox sẽ báo chưa cấu hình key và modal thống kê vẫn hiển thị nhận xét nội suy cục bộ từ cảm biến.
 
-## Wi-Fi setup access point
+### Bước 2: Build, nạp Firmware và nạp Web UI (SPIFFS)
 
-When no Wi-Fi credentials are saved (or connection setup times out), the ESP32
-starts the `AKIRA` access point with password `21122006`. This is a fixed,
-convenient default and is not suitable for an untrusted/public environment.
+```powershell
+# 1. Build firmware kiểm tra lỗi biên dịch
+pio run
 
-## Optional Python gateway
+# 2. Nạp firmware vào ESP32-S3 qua USB
+pio run -t upload
 
-This optional script polls the ESP32 over the LAN and uses CoreIOT's Gateway
-MQTT API to register the ESP32 as a child device and forward telemetry/RPC.
-Create a separate CoreIOT device for the Python gateway, enable **Is gateway**
-for it, and use that device's access token below. This token is different from
-the ESP32 firmware's `COREIOT_TOKEN`. The child device is created on first
-connection; its default name is `YoloUNO_ESP32S3`.
+# 3. Nạp toàn bộ giao diện web trong thư mục data/ lên SPIFFS
+pio run -t uploadfs
+
+# 4. Mở Serial Monitor theo dõi log (baudrate 115200)
+pio device monitor
+```
+
+> **Lưu ý khi thử nghiệm OTA CoreIOT:** Trong `src/coreiot.cpp`, biến `CURRENT_FW_VERSION` hiện đặt là `"1.0.1"`. Khi nạp bản đầu tiên qua USB để test OTA, hãy hạ về `"1.0.0"`, nạp lên mạch, sau đó tăng lên `"1.0.1"` rồi `pio run` để lấy file `.pio/build/esp32-s3-devkitc-1/firmware.bin` upload lên mục OTA Repository của CoreIOT.
+
+---
+
+## 4. Hướng dẫn Cấu hình & Sử dụng Web Local
+
+1. **Kết nối Wi-Fi lần đầu (Captive Portal / AP Mode):**
+   * Khi chưa có Wi-Fi lưu trong Flash (hoặc kết nối quá 15 giây), ESP32 phát Wi-Fi Access Point:
+     * **SSID:** `AKIRA`
+     * **Mật khẩu:** `21122006`
+   * Kết nối vào Wi-Fi `AKIRA`, mở trình duyệt tới `http://192.168.4.1`, bấm biểu tượng cài đặt (bánh răng) để nhập SSID/Password Wi-Fi nhà bạn.
+   * Sau khi mạch kết nối Wi-Fi thành công, xem địa chỉ IP cục bộ trên Serial Monitor (ví dụ `http://192.168.1.15`) để truy cập Web Dashboard.
+2. **Xóa cấu hình Wi-Fi (Factory Reset):** Nhấn giữ nút **BOOT (`GPIO 0`)** khoảng **3 giây** đến khi LED `GPIO 48` nháy 3 lần.
+3. **Các tính năng trên Web Local:**
+   * **Trang `HOME` (`index.html`):** Xem nhiệt độ/độ ẩm realtime, trạng thái TinyML (`Bình thường` / `CẢNH BÁO`), bấm vào thẻ Temperature/Humidity để xem biểu đồ lịch sử 24h (mỗi 15 phút/điểm) và AI Insights.
+   * **Trang `AC` (`ac.html`):** Bật/tắt nguồn, chỉnh nhiệt độ (`16–32°C`), đổi chế độ (`AUTO`, `COOL`, `DRY`, `HEAT`, `FAN`) và bấm thẻ tốc độ quạt để lần lượt chọn `LOW`, `MEDIUM`, `HIGH`, `TURBO`, `AUTO`, `SILENCE`.
+   * **Chatbox AI:** Nhắn tiếng Việt tự nhiên (ví dụ: *"Phòng nóng quá, chỉnh 24 độ"*, *"Trời nồm ẩm"*, *"Bật chế độ yên tĩnh"*) để trợ lý Groq trả lời và tự động phát lệnh IR.
+   * **Sleep Timer (đang chờ bổ sung):** Giao diện `SLEEP TIMER` trên `ac.html` được giữ sẵn làm placeholder; chức năng phát xung IR hẹn giờ sẽ được hoàn thiện sau khi thu thập đủ mã IR Sleep của remote Electra.
+
+---
+
+## 5. Hướng dẫn TinyML (Thu thập dữ liệu & Huấn luyện lại Model)
+
+1. Nạp firmware để mạch in `DATA:<temp>,<hum>` ra cổng Serial.
+2. Chỉnh `SERIAL_PORT` và `CURRENT_LABEL` (`0` = bình thường, `1` = bất thường) trong `tinyML/collect_data.py`, sau đó chạy:
+   ```powershell
+   python tinyML/collect_data.py
+   ```
+3. Gộp dữ liệu vào `tinyML/sensor_data_merged.csv` (3 cột: `temp,humidity,label`), rồi huấn luyện và xuất trực tiếp mảng byte C++ vào `include/tinyml_model.h`:
+   ```powershell
+   python tinyML/TFL_For_MCU.py
+   ```
+4. Build lại firmware (`pio run -t upload`) để nạp trọng số mới lên ESP32-S3.
+
+---
+
+## 6. Hướng dẫn chạy Python IoT Gateway & Kiểm thử
+
+Python Gateway đóng vai trò cầu nối cục bộ trên PC: poll dữ liệu từ ESP32 qua LAN, tính trung bình trượt 5 mẫu (`gw_temp_avg`, `gw_hum_avg`), đếm số lần chuyển trạng thái bất thường (`gw_anomaly_count`), ghi log CSV (`gateway/gateway_edge_log.csv`), đăng ký child device lên CoreIOT qua MQTT Gateway API (`v1/gateway/*`) và chuyển tiếp RPC điều khiển về ESP32.
+
+> **Quan trọng:** Tạo một thiết bị riêng trên CoreIOT có tích chọn **Is gateway** để lấy `COREIOT_GATEWAY_TOKEN` (tách biệt với `COREIOT_TOKEN` của ESP32 để tránh đụng phiên MQTT).
+
+### Cài đặt & Chạy Gateway
 
 ```powershell
 python -m pip install -r gateway/requirements.txt
+
 $env:ESP32_BASE_URL = "http://192.168.1.15"
-$env:COREIOT_GATEWAY_TOKEN = "gateway-device-access-token"
+$env:COREIOT_GATEWAY_TOKEN = "ACCESS_TOKEN_CUA_GATEWAY_DEVICE"
 $env:COREIOT_CHILD_DEVICE_NAME = "YoloUNO_ESP32S3"
-$env:GATEWAY_API_TOKEN = "same-random-local-shared-secret"
+$env:GATEWAY_API_TOKEN = "CHUOI_BI_MAT_DUNG_CHUNG_LAN"
+
 python gateway/iot_gateway.py
 ```
 
-`COREIOT_GATEWAY_TOKEN` authenticates the Python gateway, while
-`GATEWAY_API_TOKEN` must match the value used to build the ESP32 firmware and
-authenticates local control requests. The ESP32 and host computer must be
-reachable on the same LAN. Optional settings: `COREIOT_HOST`, `COREIOT_PORT`,
-`POLL_INTERVAL_SEC`, and `CSV_LOG_FILE`.
+* Các biến môi trường tùy chọn: `COREIOT_HOST` (mặc định `app.coreiot.io`), `COREIOT_PORT` (`1883`), `POLL_INTERVAL_SEC` (`4`), `CSV_LOG_FILE`.
 
-This uses the Gateway MQTT API, not an IoT Gateway connector plugin. It creates
-the child device relation in CoreIOT but does not add a connector to the
-separate Gateway Management UI. Gateway RPC updates are accepted asynchronously;
-the ESP32 may take a short time to send the IR command.
+### Chạy Unit Test cho Gateway
 
-Run the gateway RPC tests with
-`python -m unittest discover -s gateway -p "test_*.py"`.
+```powershell
+python -m unittest discover -s gateway -p "test_*.py"
+```
 
-## Credential hygiene
+---
 
-The previously hard-coded CoreIoT and Groq credentials must be revoked and
-rotated in their respective services. Do not reuse the gateway token as the
-ESP32 token, and do not commit credentials or local environment files.
+## 7. Danh sách Telemetry & RPC trên CoreIOT
+
+* **Telemetry ESP32 gửi lên (`v1/devices/me/telemetry`):**
+  `temperature`, `humidity`, `anomaly_score`, `is_anomaly`, `ac_state`, `ac_temp`, `ac_fan`, `ac_turbo`, `ac_silence`, `ac_mode`, `ac_timer_half_hours`, `auto_tinyml`, cùng các trường OTA (`current_fw_title`, `current_fw_version`, `fw_state`).
+* **Telemetry Gateway bổ sung (`v1/gateway/telemetry`):**
+  `gw_temp_avg`, `gw_hum_avg`, `gw_anomaly_count`, `gw_node_online`, `gw_wifi_rssi`.
+* **RPC điều khiển (hỗ trợ cả Direct CoreIOT và qua Python Gateway):**
+  `getStateAC` / `setStateAC` (`bool`), `getTempAC` / `setTempAC` (`16–32`), `getFanAC` / `setFanAC` (`1/2/3/auto/turbo/silence`), `getModeAC` / `setModeAC` (`cool/dry/auto/heat/fan`), `getTurboAC` / `setTurboAC` (`bool`), `getSilenceAC` / `setSilenceAC` (`bool`), `getSleepTimerAC` / `setSleepTimerAC` (`0–8 giờ, bước 0,5 giờ`), `getStateAUTO` / `setStateAUTO` (`bool`).
+
+---
+
+## 8. Bảo mật thông tin
+
+Không commit token hoặc API key (`COREIOT_TOKEN`, `COREIOT_GATEWAY_TOKEN`, `GATEWAY_API_TOKEN`, `GROQ_API_KEY`) lên GitHub. Nếu từng lộ credential trong lịch sử commit cũ, hãy revoke và tạo lại token mới trên CoreIOT và Groq trước khi nộp bài.
