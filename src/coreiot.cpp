@@ -27,6 +27,7 @@ namespace
 {
     portMUX_TYPE acStateMux = portMUX_INITIALIZER_UNLOCKED;
     ACStateSnapshot acState = {false, 25, 2, false, false, "cool", false, 0};
+    bool acStateTelemetryPending = true;
 } // namespace
 
 ACStateSnapshot getACStateSnapshot()
@@ -43,6 +44,7 @@ void setACOperationalState(const ACStateSnapshot &snapshot)
     const bool autoTinyml = acState.autoTinyml;
     acState = snapshot;
     acState.autoTinyml = autoTinyml;
+    acStateTelemetryPending = true;
     portEXIT_CRITICAL(&acStateMux);
 }
 
@@ -50,11 +52,28 @@ void setAutoTinymlState(bool enabled)
 {
     portENTER_CRITICAL(&acStateMux);
     acState.autoTinyml = enabled;
+    acStateTelemetryPending = true;
     portEXIT_CRITICAL(&acStateMux);
 }
 
 namespace
 {
+    bool consumeACStateTelemetryPending()
+    {
+        portENTER_CRITICAL(&acStateMux);
+        const bool pending = acStateTelemetryPending;
+        acStateTelemetryPending = false;
+        portEXIT_CRITICAL(&acStateMux);
+        return pending;
+    }
+
+    void markACStateTelemetryPending()
+    {
+        portENTER_CRITICAL(&acStateMux);
+        acStateTelemetryPending = true;
+        portEXIT_CRITICAL(&acStateMux);
+    }
+
     WiFiClient espClient;
     PubSubClient mqttClient(espClient);
     unsigned long lastTelemetryMs = 0;
@@ -377,38 +396,55 @@ void coreiot_task(void *pvParameters)
         }
         mqttClient.loop();
 
-        if (millis() - lastTelemetryMs >= TELEMETRY_INTERVAL_MS)
+        if (mqttClient.connected())
         {
-            lastTelemetryMs = millis();
+            const unsigned long now = millis();
+            const bool periodicTelemetryDue =
+                now - lastTelemetryMs >= TELEMETRY_INTERVAL_MS;
+            const bool acStateChanged = consumeACStateTelemetryPending();
 
-            const SensorSnapshot sensor = getSensorSnapshot();
-            if (sensor.ready &&
-                millis() - sensor.updatedAtMs <= SENSOR_STALE_TIMEOUT_MS &&
-                std::isfinite(sensor.temperature) &&
-                std::isfinite(sensor.humidity))
+            if (periodicTelemetryDue || acStateChanged)
             {
+                lastTelemetryMs = now;
                 const ACStateSnapshot acState = getACStateSnapshot();
-                JsonDocument doc;
-                doc["temperature"] = sensor.temperature;
-                doc["humidity"] = sensor.humidity;
-                doc["anomaly_score"] = glob_anomaly_score;
-                doc["is_anomaly"] = glob_is_anomaly;
-                doc["ac_state"] = acState.power;
-                doc["ac_temp"] = acState.temp;
-                doc["ac_fan"] = acState.fan == 0 ? "auto" : String(acState.fan);
-                doc["ac_turbo"] = acState.turbo;
-                doc["ac_silence"] = acState.silence;
-                doc["ac_mode"] = acState.mode;
-                doc["ac_timer_half_hours"] = acState.timerHalfHours;
-                doc["auto_tinyml"] = acState.autoTinyml;
+                const SensorSnapshot sensor = getSensorSnapshot();
+                const bool sensorIsFresh =
+                    sensor.ready &&
+                    now - sensor.updatedAtMs <= SENSOR_STALE_TIMEOUT_MS &&
+                    std::isfinite(sensor.temperature) &&
+                    std::isfinite(sensor.humidity);
 
-                String payload;
-                serializeJson(doc, payload);
-
-                if (mqttClient.publish("v1/devices/me/telemetry", payload.c_str()))
+                if (sensorIsFresh || acStateChanged)
                 {
-                    Serial.print("[CoreIOT Sent] ");
-                    Serial.println(payload);
+                    JsonDocument doc;
+                    if (sensorIsFresh)
+                    {
+                        doc["temperature"] = sensor.temperature;
+                        doc["humidity"] = sensor.humidity;
+                        doc["anomaly_score"] = glob_anomaly_score;
+                        doc["is_anomaly"] = glob_is_anomaly;
+                    }
+                    doc["ac_state"] = acState.power;
+                    doc["ac_temp"] = acState.temp;
+                    doc["ac_fan"] = acState.fan == 0 ? "auto" : String(acState.fan);
+                    doc["ac_turbo"] = acState.turbo;
+                    doc["ac_silence"] = acState.silence;
+                    doc["ac_mode"] = acState.mode;
+                    doc["ac_timer_half_hours"] = acState.timerHalfHours;
+                    doc["auto_tinyml"] = acState.autoTinyml;
+
+                    String payload;
+                    serializeJson(doc, payload);
+
+                    if (mqttClient.publish("v1/devices/me/telemetry", payload.c_str()))
+                    {
+                        Serial.print("[CoreIOT Sent] ");
+                        Serial.println(payload);
+                    }
+                    else if (acStateChanged)
+                    {
+                        markACStateTelemetryPending();
+                    }
                 }
             }
         }

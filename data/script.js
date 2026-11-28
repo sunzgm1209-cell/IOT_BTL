@@ -194,12 +194,6 @@ function initWebSocket() {
             if (typingMsg) typingMsg.remove();
 
             if (typeof data.reply === 'string') appendMessage(data.reply, 'bot-msg');
-
-            if (data.action === 'temp') {
-                const targetTemp = document.getElementById('target-temp');
-                if (targetTemp) targetTemp.innerHTML = data.val + "&deg;";
-                currentTargetTemp = parseInt(data.val, 10);
-            }
         } else if (data.type === 'command_error') {
             if (typeof data.reply === 'string') appendMessage(data.reply, 'bot-msg');
         }
