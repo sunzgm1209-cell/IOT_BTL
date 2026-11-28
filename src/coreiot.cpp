@@ -7,11 +7,15 @@
 #include <cmath>
 
 #include "global.h"
+#include "mainserver.h"
 
 // ================= CẤU HÌNH COREIOT =================
 const char *COREIOT_SERVER = "app.coreiot.io";
 const int COREIOT_PORT = 1883;
-const char *COREIOT_TOKEN = "dazm3rb7mjpnoq7oowy0";
+#ifndef COREIOT_TOKEN
+#define COREIOT_TOKEN "dazm3rb7mjpnoq7oowy0"
+#endif
+const char *kCoreIotToken = COREIOT_TOKEN;
 
 // Giữ "1.0.0" khi Upload qua USB; chỉ đổi thành "1.0.1" lúc bấm Build xuất file .bin
 const char *CURRENT_FW_TITLE = "YoloUNO_SmartAC";
@@ -20,7 +24,7 @@ const char *CURRENT_FW_VERSION = "1.0.1";
 
 bool glob_ac_state = false;
 int glob_ac_temp = 25;
-bool glob_auto_tinyml = true;
+bool glob_auto_tinyml = false;
 
 namespace
 {
@@ -36,7 +40,7 @@ namespace
 
         mqttClient.publish("v1/devices/me/telemetry", "{\"fw_state\":\"DOWNLOADING\"}");
 
-        String otaUrl = String("https://") + COREIOT_SERVER + "/api/v1/" + COREIOT_TOKEN +
+        String otaUrl = String("https://") + COREIOT_SERVER + "/api/v1/" + kCoreIotToken +
                         "/firmware?title=" + fwTitle + "&version=" + fwVersion;
 
         WiFiClientSecure otaClient;
@@ -92,12 +96,16 @@ namespace
             }
             else if (method == "setStateAC")
             {
-                glob_ac_state = doc["params"].as<bool>();
-                Serial.printf("[CoreIOT RPC] AC Power -> %s\n", glob_ac_state ? "ON" : "OFF");
-
-                String attr = String("{\"ac_state\":") + (glob_ac_state ? "true" : "false") + "}";
-                mqttClient.publish("v1/devices/me/attributes", attr.c_str());
-                mqttClient.publish(respTopic.c_str(), glob_ac_state ? "true" : "false");
+                if (!doc["params"].is<bool>()) {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                    return;
+                }
+                const bool requestedState = doc["params"].as<bool>();
+                if (queueACCommand("power", requestedState ? "on" : "off")) {
+                    mqttClient.publish(respTopic.c_str(), requestedState ? "true" : "false");
+                } else {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                }
             }
             else if (method == "getTempAC")
             {
@@ -106,15 +114,22 @@ namespace
             }
             else if (method == "setTempAC")
             {
-                int targetTemp = static_cast<int>(round(doc["params"].as<float>()));
-                glob_ac_temp = constrain(targetTemp, 16, 30);
-                Serial.printf("[CoreIOT RPC] AC Target Temp -> %d°C\n", glob_ac_temp);
-
-                String attr = String("{\"ac_temp\":") + String(glob_ac_temp) + "}";
-                mqttClient.publish("v1/devices/me/attributes", attr.c_str());
-
-                String tempStr = String(glob_ac_temp);
-                mqttClient.publish(respTopic.c_str(), tempStr.c_str());
+                if (!doc["params"].is<int>() && !doc["params"].is<float>()) {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                    return;
+                }
+                const float requestedTemp = doc["params"].as<float>();
+                if (!std::isfinite(requestedTemp) || requestedTemp < 16.0f || requestedTemp > 30.0f) {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                    return;
+                }
+                const int targetTemp = static_cast<int>(round(requestedTemp));
+                if (queueACCommand("temp", String(targetTemp))) {
+                    const String tempStr = String(targetTemp);
+                    mqttClient.publish(respTopic.c_str(), tempStr.c_str());
+                } else {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                }
             }
             else if (method == "getStateAUTO")
             {
@@ -122,6 +137,10 @@ namespace
             }
             else if (method == "setStateAUTO")
             {
+                if (!doc["params"].is<bool>()) {
+                    mqttClient.publish(respTopic.c_str(), "false");
+                    return;
+                }
                 glob_auto_tinyml = doc["params"].as<bool>();
                 Serial.printf("[CoreIOT RPC] AUTO_TINYML -> %s\n", glob_auto_tinyml ? "ON" : "OFF");
 
@@ -164,12 +183,14 @@ namespace
 
     void reconnectCoreIOT()
     {
+        if (kCoreIotToken[0] == '\0') return;
+
         while (!mqttClient.connected() && WiFi.status() == WL_CONNECTED)
         {
             Serial.print("[CoreIOT] Dang ket noi MQTT...");
             String clientId = "ESP32S3_" + String((uint32_t)ESP.getEfuseMac(), HEX);
 
-            if (mqttClient.connect(clientId.c_str(), COREIOT_TOKEN, ""))
+            if (mqttClient.connect(clientId.c_str(), kCoreIotToken, ""))
             {
                 Serial.println(" Connected to CoreIOT!");
 
@@ -230,10 +251,13 @@ void coreiot_task(void *pvParameters)
                 std::isfinite(sensor.humidity))
             {
                 JsonDocument doc;
-                doc["temperature"] = serialized(String(sensor.temperature, 1));
-                doc["humidity"] = serialized(String(sensor.humidity, 1));
-                doc["anomaly_score"] = serialized(String(glob_anomaly_score, 2));
+                doc["temperature"] = sensor.temperature;
+                doc["humidity"] = sensor.humidity;
+                doc["anomaly_score"] = glob_anomaly_score;
                 doc["is_anomaly"] = glob_is_anomaly;
+                doc["ac_state"] = glob_ac_state;
+                doc["ac_temp"] = glob_ac_temp;
+                doc["auto_tinyml"] = glob_auto_tinyml;
 
                 String payload;
                 serializeJson(doc, payload);
@@ -243,6 +267,14 @@ void coreiot_task(void *pvParameters)
                     Serial.print("[CoreIOT Sent] ");
                     Serial.println(payload);
                 }
+            }
+        }
+
+        if (kCoreIotToken[0] == '\0') {
+            static bool tokenWarningLogged = false;
+            if (!tokenWarningLogged) {
+                Serial.println("[CoreIOT] Chua cau hinh COREIOT_TOKEN; MQTT/OTA dang tat.");
+                tokenWarningLogged = true;
             }
         }
 
