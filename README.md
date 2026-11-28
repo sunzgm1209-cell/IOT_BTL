@@ -1,4 +1,4 @@
-# CVProject – Hệ thống Giám sát Vi khí hậu & Điều khiển Điều hòa Thông minh (ESP32-S3 / CoreIOT)
+# CVProject – Hệ thống Giám sát khí hậu & Điều khiển Điều hòa Thông minh (ESP32-S3 / CoreIOT)
 
 Hệ thống IoT sử dụng **ESP32-S3 (YoloUNO)** kết hợp cảm biến **DHT20**, **TinyML** chạy trực tiếp tại biên, **Web Dashboard cục bộ**, **Trợ lý ảo LLM (Groq)**, **Python IoT Gateway** và nền tảng **CoreIOT** để giám sát nhiệt độ/độ ẩm và điều khiển điều hòa qua hồng ngoại (**IR Electra AC**).
 
