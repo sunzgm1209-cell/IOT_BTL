@@ -34,8 +34,24 @@ bool normalizeACCommand(const String &action, const String &value,
     else if (normalizedValue == "0" || normalizedValue == "false") normalizedValue = "off";
     if (normalizedValue != "on" && normalizedValue != "off") return false;
   } else if (normalizedAction == "temp") {
+    const char *temperatureUnits[] = {"°c", "độ c", "độ", "c"};
+    bool removedUnit = false;
+    do {
+      removedUnit = false;
+      for (const char *unitText : temperatureUnits) {
+        const String unit(unitText);
+        if (normalizedValue.endsWith(unit)) {
+          normalizedValue.remove(normalizedValue.length() - unit.length());
+          normalizedValue.trim();
+          removedUnit = true;
+          break;
+        }
+      }
+    } while (removedUnit);
+
     const int temperature = normalizedValue.toInt();
     if (temperature < 16 || temperature > 32 || String(temperature) != normalizedValue) return false;
+    normalizedValue = String(temperature);
   } else if (normalizedAction == "mode") {
     if (normalizedValue != "cool" && normalizedValue != "dry" &&
         normalizedValue != "auto" && normalizedValue != "heat" &&
@@ -414,19 +430,26 @@ void processAIChat(String text, String msgId) {
       if (isAnalysis) {
         sysMsg["content"] = "Bạn là chuyên gia vi khí hậu Smart AC. Trả về DUY NHẤT 1 JSON: {\"reply\":\"Nhận xét ngắn gọn tiếng Việt (2-3 câu)\"}. Không giải thích thêm ngoài JSON.";
       } else {
-        sysMsg["content"] = "Bạn là Smart AC. Trả về DUY NHẤT 1 JSON: {\"action\":\"temp/power/fan/mode/turbo/silence/timer/none\", \"val\":\"giá trị\", \"reply\":\"Câu trả lời thân thiện\"}. "
-                          "Quy tắc bắt buộc: "
-                          "1. Power dùng action power, val on/off. "
-                          "2. Nhiệt độ dùng action temp, val là số nguyên từ 16 đến 32. "
-                          "3. Quạt dùng action fan, val 1/2/3/auto/turbo/silence. "
-                          "4. Chế độ dùng action mode, val cool/dry/auto/heat/fan. "
-                          "5. Muốn yên tĩnh dùng action silence, val on; muốn gió mạnh dùng action turbo, val on. "
-                          "6. User kêu nóng -> action temp, val nhiệt độ mong muốn; user kêu lạnh -> tăng nhiệt độ. "
-                          "7. User kêu 'nồm', 'ẩm ướt', 'rít da' -> action mode, val dry. "
-                          "8. User muốn tiết kiệm điện -> action mode, val auto. "
-                          "9. Hẹn giờ ngủ/tắt máy dùng action timer, val là số giờ từ 0 đến 8, bước 0.5; val 0 để tắt timer. "
-                          "10. Nếu user chỉ trò chuyện/hỏi thông tin không cần chỉnh máy lạnh -> action none, val \"\". "
-                          "Không giải thích thêm ngoài JSON.";
+        const ACStateSnapshot acState = getACStateSnapshot();
+        String systemPrompt =
+            "Bạn là Smart AC. Trả về DUY NHẤT 1 JSON: {\"action\":\"temp/power/fan/mode/turbo/silence/timer/none\", \"val\":\"giá trị\", \"reply\":\"Câu trả lời thân thiện\"}. "
+            "Quy tắc bắt buộc: "
+            "1. Power dùng action power, val on/off. "
+            "2. Nhiệt độ dùng action temp, val chỉ gồm chữ số, là số nguyên từ 16 đến 32; không thêm đơn vị hay chữ. "
+            "3. Quạt dùng action fan, val 1/2/3/auto/turbo/silence. "
+            "4. Chế độ dùng action mode, val cool/dry/auto/heat/fan. "
+            "5. Muốn yên tĩnh dùng action silence, val on; muốn gió mạnh dùng action turbo, val on. ";
+        systemPrompt += String("6. Nhiệt độ cài đặt hiện tại là ") + String(acState.temp) +
+            "°C. User nói nóng thì giảm 1°C, nói \"nóng quá\" thì giảm 2°C; "
+            "user nói lạnh thì tăng 1°C, nói \"lạnh quá\" thì tăng 2°C. "
+            "Nếu user nêu mức nhiệt cụ thể thì ưu tiên mức đó. Giữ kết quả trong khoảng 16-32°C. ";
+        systemPrompt +=
+            "7. User kêu 'nồm', 'ẩm ướt', 'rít da' -> action mode, val dry. "
+            "8. User muốn tiết kiệm điện -> action mode, val auto. "
+            "9. Hẹn giờ ngủ/tắt máy dùng action timer, val là số giờ từ 0 đến 8, bước 0.5; val 0 để tắt timer. "
+            "10. Nếu user chỉ trò chuyện/hỏi thông tin khác, không yêu cầu chỉnh máy lạnh -> action none, val \"\". "
+            "Lời nhận xét về nóng/lạnh phải áp dụng quy tắc 6. Không giải thích thêm ngoài JSON.";
+        sysMsg["content"] = systemPrompt;
       }
       
       JsonObject userMsg = messages.add<JsonObject>();
@@ -467,8 +490,16 @@ void processAIChat(String text, String msgId) {
                 String loweredAction = action;
                 loweredAction.toLowerCase();
                 if (loweredAction.length() > 0 && loweredAction != "none" && loweredAction != "null") {
-                  if (!queueACCommand(action, val)) {
-                    reply = "Mạch đang bận hoặc lệnh điều khiển không hợp lệ. Vui lòng thử lại.";
+                  ACCommand::Item normalizedCommand = {};
+                  if (!normalizeACCommand(action, val, normalizedCommand)) {
+                    Serial.println("[AI] Model returned an invalid AC command.");
+                    reply = loweredAction == "temp"
+                                ? "Mức nhiệt AI tạo không hợp lệ. Hãy nêu mức từ 16 đến 32 độ C."
+                                : "Lệnh AI tạo không hợp lệ. Vui lòng thử lại với yêu cầu rõ hơn.";
+                    action = "";
+                    val = "";
+                  } else if (!queueACCommand(action, val)) {
+                    reply = "Hàng đợi điều khiển đang bận. Vui lòng thử lại sau.";
                     action = "";
                     val = "";
                   }
