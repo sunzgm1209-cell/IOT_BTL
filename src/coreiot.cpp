@@ -13,7 +13,7 @@
 const char *COREIOT_SERVER = "app.coreiot.io";
 const int COREIOT_PORT = 1883;
 #ifndef COREIOT_TOKEN
-#define COREIOT_TOKEN "dazm3rb7mjpnoq7oowy0"
+#define COREIOT_TOKEN ""
 #endif
 const char *kCoreIotToken = COREIOT_TOKEN;
 
